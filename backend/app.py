@@ -117,7 +117,7 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
     async def admin_state(request):
         accounts = store.accounts()
         return web.json_response({'accounts': accounts, 'profiles': [p for p in store.profiles() if p['engine'] == 'xray'], 'audit': store.audit_list(),
-                                  'connection_method': 'imported-profile', 'gateway_enabled': False, 'server_time': store.now()})
+                                  'connection_method': 'imported-profile', 'gateway_enabled': False, 'server_time': store.now(), 'presence_window_seconds': 30})
 
     async def issue(request):
         data = await body(request)

@@ -1,9 +1,28 @@
 'use strict';
 let state = { accounts: [], profiles: [], audit: [] };
-let currentView = 'profiles';
+let currentView = 'overview';
+let kindFilter='all', sessionEpoch=0, lastSyncAt=0;
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gb = n => (n / 1e9).toLocaleString(undefined, {maximumFractionDigits: 3}) + ' GB';
+const number = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+const bytes = value => {
+  const n=number(value); if(n===0)return '0 B';
+  const units=['B','KB','MB','GB','TB'],i=Math.min(4,Math.floor(Math.log10(n)/3));
+  return (n/1000**i).toLocaleString('en-ZA',{maximumFractionDigits:i>0?2:0})+' '+units[i];
+};
+const registered = a => number(a.registered_devices ?? a.device_count);
+const connected = a => a.status==='active'?Math.min(registered(a),number(a.connected_devices)):0;
+function metric(id,value){
+  const el=$(id),text=String(value);if(!el||el.textContent===text)return;
+  el.textContent=text;
+  if(el.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)el.animate([{opacity:.45,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:280});
+}
+function syncStatus(status){
+  $('sync-pill').dataset.state=status;
+  $('sync-state').textContent=status==='live'?'Live updates':status==='stale'?'Updates paused':'Connecting';
+  $('live-caption').textContent=status==='stale'?'Last known · updates paused':'Recent app sessions · last 30s';
+}
 const date = n => n == null ? 'Starts on activation' : new Date(n * 1000).toLocaleString('en-ZA', {timeZone: 'Africa/Johannesburg'}) + ' SAST';
 function notice(message, retry = false) {
   $('notice').textContent = message; $('notice').hidden = false;
@@ -17,6 +36,7 @@ function friendlyError(error) {
 }
 // Only safe GET requests are retried. Never replay a profile or account creation.
 async function requestJson(path, options = {}) {
+  const requestEpoch=sessionEpoch;
   const attempts = !options.method || options.method === 'GET' ? 3 : 1;
   for (let i = 0; i < attempts; i++) {
     const controller = new AbortController();
@@ -29,7 +49,8 @@ async function requestJson(path, options = {}) {
       }
       const data = await response.json();
       if (!response.ok) {
-        if (response.status === 401 && path.startsWith('/admin/api/')) {
+        if (response.status === 401 && path.startsWith('/admin/api/') && requestEpoch===sessionEpoch) {
+          sessionEpoch++;state={accounts:[],profiles:[],audit:[]};lastSyncAt=0;$('refresh-dashboard').disabled=true;$('logout').disabled=true;$('logout-mobile').hidden=true;
           $('workspace').hidden = true; $('login-panel').hidden = false;
         }
         if ([502,503,504].includes(response.status) && i < attempts-1) {
@@ -49,46 +70,82 @@ async function api(path, method = 'GET', body) {
     headers:{'Content-Type':'application/json','X-TPP-Request':'1'},
     body: body === undefined ? undefined : JSON.stringify(body)});
 }
-let refreshInFlight = null;
+let refreshInFlight = null, refreshEpoch=-1;
 async function refresh() {
-  if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = (async () => {
-    const result = await api('state');
-    if (!Array.isArray(result.accounts) || !Array.isArray(result.profiles) || !Array.isArray(result.audit))
-      throw Error('Server returned incomplete profile data.');
-    state = result; $('login-panel').hidden = true; $('workspace').hidden = false;
-    if (!$('retry-connect').hidden) $('notice').hidden = true;
-    $('retry-connect').hidden = true; render();
-  })().finally(() => {refreshInFlight = null;});
-  return refreshInFlight;
+  if(refreshInFlight && refreshEpoch===sessionEpoch)return refreshInFlight;
+  const epoch=sessionEpoch;refreshEpoch=epoch;
+  $('refresh-dashboard').classList.add('is-refreshing');
+  const job=(async()=>{
+    const result=await api('state');
+    if(epoch!==sessionEpoch)return;
+    if(!Array.isArray(result.accounts)||!Array.isArray(result.profiles)||!Array.isArray(result.audit))throw Error('Server returned incomplete profile data.');
+    state=result;lastSyncAt=Date.now();syncStatus('live');$('refresh-dashboard').disabled=false;$('logout').disabled=false;$('logout-mobile').hidden=false;
+    $('last-sync').textContent='Updated '+new Date().toLocaleTimeString('en-ZA',{timeZone:'Africa/Johannesburg'})+' SAST';
+    $('login-panel').hidden=true;$('workspace').hidden=false;
+    if(!$('retry-connect').hidden)$('notice').hidden=true;
+    $('retry-connect').hidden=true;render();
+  })().finally(()=>{
+    if(refreshInFlight===job){refreshInFlight=null;$('refresh-dashboard').classList.remove('is-refreshing');}
+  });
+  refreshInFlight=job;return job;
 }
 function view(name) {
+  if(!['overview','accounts','profiles','activity'].includes(name))return;
   currentView = name;
   document.querySelectorAll('.view').forEach(el => el.hidden = el.id !== name + '-view');
   document.querySelectorAll('nav button').forEach(el => el.classList.toggle('selected', el.dataset.view === name));
-  $('page-title').textContent = {overview:'Overview',accounts:'Access accounts',profiles:'Connection profiles',activity:'Activity'}[name];
+  $('page-title').textContent = {overview:'Overview',accounts:'Access accounts',profiles:'Connection profiles',activity:'Activity log'}[name];
+  $('page-description').textContent={overview:'Your service, at a glance.',accounts:'Usage, live connections and device registrations for every code.',profiles:'Import connection settings and create access codes.',activity:'Your latest account and administration events.'}[name];
 }
 function render() {
-  $('stat-total').textContent = state.accounts.length;
-  $('stat-active').textContent = state.accounts.filter(a => a.status === 'active').length;
-  $('stat-pending').textContent = state.accounts.filter(a => a.status === 'pending').length;
-  $('stat-data').textContent = gb(state.accounts.reduce((sum, a) => sum + a.used, 0));
-  $('gateway-status').textContent = state.profiles.some(p=>p.enabled) ? 'Imported profiles ready. Customers connect with an assigned access code. Usage is app reported; connectivity depends on the supplier server.' : 'Import a connection JSON profile and enable it to get started.';
+  const accounts=state.accounts;
+  metric('stat-total',accounts.length);
+  metric('stat-active',accounts.filter(a=>a.status==='active').length);
+  metric('stat-pending',accounts.filter(a=>a.status==='pending').length);
+  metric('stat-data',bytes(accounts.reduce((sum,a)=>sum+number(a.used),0)));
+  metric('stat-live',accounts.reduce((sum,a)=>sum+connected(a),0));
+  metric('stat-registered',accounts.reduce((sum,a)=>sum+registered(a),0));
+  const ready=state.profiles.filter(p=>p.enabled).length;
+  metric('stat-profiles',ready);
+  $('profile-health').textContent=ready?'Profiles ready':'Setup needed';
+  $('profile-health').classList.toggle('live-tag',ready>0);
+  $('gateway-status').textContent=ready?'Enabled profiles are ready for assigned access codes. Connection quality depends on the supplier server.':'Import a connection profile to create your first access code.';
+  for(const kind of ['trial','paid']){
+    const group=accounts.filter(a=>a.kind===kind);
+    metric(kind+'-count',group.length);
+    metric(kind+'-used',bytes(group.reduce((sum,a)=>sum+number(a.used),0)));
+    metric(kind+'-live',group.reduce((sum,a)=>sum+connected(a),0));
+    metric(kind+'-registered',group.reduce((sum,a)=>sum+registered(a),0));
+  }
+  $('recent-accounts').innerHTML=accounts.slice(0,5).map(a=>`<div class="recent-row"><div><strong>${escape(a.label)}</strong><p>${a.kind==='trial'?'Trial':'Paid'} · ${escape(a.carrier||'Unassigned')} · ${registered(a)} registered</p></div><span class="recent-data">${bytes(a.used)}</span><span class="tag ${connected(a)?'live-tag':''}">${connected(a)?connected(a)+' live':'Offline'}</span></div>`).join('')||'<div class="empty-state"><strong>Your accounts will appear here</strong><p>Import a profile and create your first activation code.</p></div>';
   renderAccounts();
-  $('profile-list').innerHTML = state.profiles.filter(p=>p.engine==='xray').map(p=>`<div class="profile-row"><div class="row-top"><strong>${escape(p.name)}</strong><span class="tag">${escape(p.carrier)} · v${p.version}</span></div><p>${p.enabled?'Enabled':'Disabled'} · Imported connection</p><p>${p.insecure_tls?'Unverified TLS — test only':'TLS certificate checks enabled'} · App-reported usage</p><div class="row-actions"><button data-edit-profile="${escape(p.id)}">Replace import</button><button data-toggle-xray="${escape(p.id)}">${p.enabled?'Disable':'Enable'}</button></div></div>`).join('') || '<p>No imported profiles yet.</p>';
-  $('audit-list').innerHTML = state.audit.map(a=>`<div class="audit-row"><strong>${escape(a.action.replaceAll('_',' '))}</strong><p class="muted">${escape(date(a.at))} · ${escape(a.subject.slice(0,8))} ${escape(a.detail)}</p></div>`).join('') || '<p>No events yet.</p>';
+  $('profile-list').innerHTML = state.profiles.filter(p=>p.engine==='xray').map(p=>`<div class="profile-row"><div class="row-top"><strong>${escape(p.name)}</strong><span class="tag">${escape(p.carrier)} · v${number(p.version)}</span></div><p>${p.enabled?'Enabled':'Disabled'} · Imported connection</p><p>${p.insecure_tls?'Unverified TLS — test only':'TLS certificate checks enabled'} · App-reported usage</p><div class="row-actions"><button data-edit-profile="${escape(p.id)}">Replace import</button><button data-toggle-xray="${escape(p.id)}">${p.enabled?'Disable':'Enable'}</button></div></div>`).join('') || '<div class="empty-state"><strong>No imported profiles yet</strong><p>Add an unlocked JSON profile to get started.</p></div>';
+  $('audit-list').innerHTML = state.audit.map(a=>`<div class="audit-row"><strong>${escape(a.action.replaceAll('_',' '))}</strong><p class="muted">${escape(date(a.at))} · ${escape(a.subject.slice(0,8))} ${escape(a.detail)}</p></div>`).join('') || '<div class="empty-state"><strong>No events yet</strong><p>Account and profile changes will appear here.</p></div>';
 }
 function renderAccounts() {
-  const query = $('search').value.toLowerCase();
-  const filter = $('account-status').value;
-  $('account-list').innerHTML = state.accounts.filter(a => (filter === 'all' || (a.status === 'active') === (filter === 'active')) &&
-    (a.label.toLowerCase().includes(query) || a.id.toLowerCase().includes(query))).map(a=>`<div class="account-row"><div class="row-top"><strong>${escape(a.label)}</strong><span class="tag ${escape(a.status)}">${a.status === 'active' ? 'Active' : 'Inactive · ' + escape(a.status)}</span></div><p>${a.online && a.status === 'active'?'● Online · ':''}${a.kind==='trial'?'Free trial · '+a.device_count+'/50 devices · shared data':'Paid access · 1 device'} · ${Math.round(a.duration/3600*10)/10} hours · ${gb(a.used)} used / ${gb(a.quota)}</p><p>Code network: ${escape(a.carrier||'Needs admin assignment')}</p><p>Reference: ${escape(a.id)}</p><div class="meter"><div data-width="${Math.min(100,a.used/a.quota*100)}"></div></div><p>Expires: ${escape(date(a.expires))}</p><div class="row-actions"><button data-edit-account="${escape(a.id)}">Edit / Renew</button>${a.suspended
-    ? `<button data-account="${escape(a.id)}" data-access-state="enabled">Resume</button>`
-    : `<button data-account="${escape(a.id)}" data-access-state="paused">Pause</button><button data-account="${escape(a.id)}" data-access-state="suspended">Suspend</button>`}<button class="danger" data-delete="${escape(a.id)}">Delete</button></div></div>`).join('') || '<p class="muted">No matching accounts.</p>';
-  document.querySelectorAll('[data-width]').forEach(el=>el.style.width=el.dataset.width+'%');
+  const query=$('search').value.toLowerCase().trim(),filter=$('account-status').value;
+  const open=new Set([...document.querySelectorAll('.account-row details[open]')].map(el=>el.dataset.id));
+  const existing=new Set([...document.querySelectorAll('.account-row')].map(el=>el.dataset.id));
+  const selected=state.accounts.filter(a=>(kindFilter==='all'||a.kind===kindFilter)&&(filter==='all'||a.status===filter)&&
+    (a.label.toLowerCase().includes(query)||a.id.toLowerCase().includes(query)));
+  $('account-results').textContent=selected.length+' of '+state.accounts.length+' accounts';
+  document.querySelectorAll('[data-kind]').forEach(el=>{const active=el.dataset.kind===kindFilter;el.classList.toggle('selected',active);el.setAttribute('aria-pressed',String(active));});
+  $('account-list').innerHTML=selected.map(a=>{
+    const live=connected(a),count=registered(a),quota=number(a.quota),used=number(a.used),percent=quota?Math.min(100,used/quota*100):0;
+    const status=a.status==='pending'?'Awaiting activation':a.status.charAt(0).toUpperCase()+a.status.slice(1);
+    return `<article class="account-row ${existing.has(a.id)?'':'is-new'}" data-id="${escape(a.id)}" data-live="${live>0}">
+      <div class="row-top"><div class="account-name"><span class="account-avatar" aria-hidden="true">${escape(a.label.trim().charAt(0).toUpperCase()||'A')}</span><div><strong>${escape(a.label)}</strong><p><span class="account-kind">${a.kind==='trial'?'TRIAL':'PAID'}</span> · ${escape(a.carrier||'Unassigned')}</p></div></div><span class="tag ${escape(a.status)}">${escape(status)}</span></div>
+      <div class="account-usage"><div class="usage-heading"><strong>${bytes(used)}<small>used</small></strong><span>of ${bytes(quota)}</span></div><div class="meter" role="progressbar" aria-label="Data used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}"><div class="${percent>=85?'near-limit':''}" data-width="${percent}"></div></div><div class="usage-meta"><span>${bytes(Math.max(0,quota-used))} remaining</span><span>${Math.round(percent)}% used</span></div></div>
+      <div class="device-metrics"><div><strong class="${live?'live-number':''}">${live}</strong><small>CONNECTED<br>last 30 seconds</small></div><div><strong>${count}<small>/ ${number(a.device_limit)|| (a.kind==='trial'?50:1)}</small></strong><small>REGISTERED<br>on this code</small></div></div>
+      <div class="expiry-line"><span>Expiry</span><span>${escape(date(a.expires))}</span></div>
+      <details data-id="${escape(a.id)}" ${open.has(a.id)?'open':''}><summary>Account details</summary><p>Reference: ${escape(a.id)}</p><p>Duration: ${Math.round(number(a.duration)/3600*10)/10} hours · ${a.kind==='trial'?'Shared allowance and expiry':'One registered device'}</p><p>Uploaded: ${bytes(a.uploaded_bytes)} · Downloaded: ${bytes(a.downloaded_bytes)}</p>${a.last_seen_at?`<p>Recent heartbeat: ${escape(date(a.last_seen_at))}</p>`:''}</details>
+      <div class="row-actions"><button data-edit-account="${escape(a.id)}">Edit / Renew</button>${a.suspended?`<button data-account="${escape(a.id)}" data-access-state="enabled">Resume</button>`:`<button data-account="${escape(a.id)}" data-access-state="paused">Pause</button><button data-account="${escape(a.id)}" data-access-state="suspended">Suspend</button>`}<button class="danger" data-delete="${escape(a.id)}">Delete</button></div>
+    </article>`;
+  }).join('')||'<div class="empty-state"><strong>No matching accounts</strong><p>Try another name, reference, account type or status.</p></div>';
+  document.querySelectorAll('[data-width]').forEach(el=>el.style.width=number(el.dataset.width)+'%');
 }
 function busy(form, run, onError = error => notice(error.message)) { const buttons = [...form.querySelectorAll('button')]; buttons.forEach(b=>b.disabled=true); return run().catch(onError).finally(()=>buttons.forEach(b=>b.disabled=false)); }
-$('login-form').addEventListener('submit', e=>{e.preventDefault();const f=e.target;busy(f,async()=>{await api('login','POST',Object.fromEntries(new FormData(f)));f.reset();$('notice').hidden=true;await refresh();});});
+$('login-form').addEventListener('submit', e=>{e.preventDefault();const f=e.target;sessionEpoch++;busy(f,async()=>{await api('login','POST',Object.fromEntries(new FormData(f)));f.reset();$('notice').hidden=true;await refresh();});});
 const editForm = $('edit-form');
 function showAssignedProfiles(carrier, assigned = []) {
   $('edit-profile-choices').innerHTML = state.profiles.filter(p =>
@@ -139,9 +196,11 @@ editForm.addEventListener('submit', e => {
 $('copy-code').onclick=()=>navigator.clipboard.writeText($('code-value').textContent).then(()=>notice('Code copied.')).catch(()=>notice('Select and copy the code manually.'));
 $('search').oninput=renderAccounts;
 $('account-status').onchange=renderAccounts;
-$('logout').onclick=async()=>{try{await api('logout','POST',{});state={accounts:[],profiles:[],audit:[]};resetImport();$('code-value').textContent='';$('new-code').hidden=true;$('workspace').hidden=true;$('login-panel').hidden=false;}catch(e){notice(e.message);}};
+const signOut=async()=>{sessionEpoch++;try{await api('logout','POST',{});state={accounts:[],profiles:[],audit:[]};resetImport();$('code-value').textContent='';$('new-code').hidden=true;$('workspace').hidden=true;$('login-panel').hidden=false;$('refresh-dashboard').disabled=true;$('logout').disabled=true;$('logout-mobile').hidden=true;}catch(e){notice(e.message);}};
+$('logout').onclick=signOut;$('logout-mobile').onclick=signOut;
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{
  if(b.dataset.view)view(b.dataset.view);
+ if(b.dataset.kind){kindFilter=b.dataset.kind;renderAccounts();}
  if(b.dataset.editProfile){const p=state.profiles.find(p=>p.id===b.dataset.editProfile),f=$('xray-form');f.reset();f.elements.id.value=p.id;f.elements.name.value=p.name;setImportMode(p);f.elements.carrier.value=p.carrier;f.elements.enabled.checked=!!p.enabled;f.elements.allow_insecure.checked=!!p.insecure_tls;notice('Paste the complete JSON again to replace this imported profile. Stored passwords are not returned to the browser.');f.scrollIntoView({behavior:'smooth'});}
  if(b.dataset.toggleXray){const p=state.profiles.find(p=>p.id===b.dataset.toggleXray);await api('xray-profiles/'+p.id,'PATCH',{enabled:!p.enabled});await refresh();}
  if(b.dataset.editAccount){
@@ -166,6 +225,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.delete&&confirm('Delete this account and revoke its access? This cannot be undone.')){await api('accounts/'+b.dataset.delete,'DELETE');await refresh();}
 }catch(error){notice(error.message);}});
 async function initialize() {
+  const epoch=sessionEpoch;
   try {
     const setup=await requestJson('/setup-status');
     if(setup.setup_required){
@@ -174,11 +234,17 @@ async function initialize() {
       return;
     }
     await refresh();
-  } catch(e){if(e.message!=='Sign in to continue')notice(friendlyError(e), true);}
+  } catch(e){if(epoch!==sessionEpoch)return;if(e.message!=='Sign in to continue')notice(friendlyError(e), true);}
 }
 $('retry-connect').onclick = () => {notice('Reconnecting…');initialize();};
 view(currentView);initialize();
-setInterval(()=>{if(!$('workspace').hidden && !refreshInFlight)refresh().catch(e=>notice(friendlyError(e),true));},30000);
+$('refresh-dashboard').onclick=()=>refresh().catch(e=>{syncStatus('stale');notice(friendlyError(e),true);});
+setInterval(()=>{
+  if(document.hidden||$('workspace').hidden)return;
+  if(!refreshInFlight)refresh().catch(e=>{syncStatus('stale');notice('Live updates paused. Showing last confirmed data. '+friendlyError(e),true);});
+},10000);
+setInterval(()=>{if(lastSyncAt && Date.now()-lastSyncAt>25000 && !$('workspace').hidden)syncStatus('stale');},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('workspace').hidden)refresh().catch(()=>syncStatus('stale'));});
 
 
 function checkImport(value) {

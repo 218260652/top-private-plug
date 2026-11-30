@@ -322,7 +322,13 @@ class Store:
         r['suspended'] = int(bool(row['suspended']))
         r['server_time'] = self.now()
         seen = r.pop('last_seen', None)
-        r['online'] = seen is not None and seen > self.now() - 10
+        r['registered_devices'] = r['device_count']
+        r['connected_devices'] = min(r['device_count'], int(r.pop('live_count', 0) or 0)) if r['status'] == 'active' else 0
+        r['last_seen_at'] = int(seen) if seen is not None else None
+        r['presence_window_seconds'] = 30
+        for field in ('uploaded_bytes', 'downloaded_bytes'):
+            if field in r:r[field] = int(r[field] or 0)
+        r['online'] = r['connected_devices'] > 0
         return r
 
     def account(self, account_id, connection=None):
@@ -347,12 +353,48 @@ class Store:
                     if key in result['session'] and result['session'][key] is not None:
                         result['session'][key] = int(result['session'][key])
                 result['session']['enforcement'] = 'app-reported'
-            result['online'] = result['session'] is not None
+            count = int(result['session'].get('connected_devices', 1)) if result['session'] else 0
+            result['connected_devices'] = min(result['device_count'], count) if result['status'] == 'active' else 0
+            result['online'] = result['connected_devices'] > 0
+            result['last_seen_at'] = int(result['session']['seen']) if result['session'] else None
             return result
 
     def accounts(self):
+        # Aggregate per account in one query, not one database round-trip per card.
+        # DISTINCT keys prevent overlapping legacy/imported leases counting twice.
+        query = """
+        WITH live_devices AS (
+            SELECT t.account,t.device_key,t.seen FROM trial_xray_sessions t
+            JOIN trial_devices d ON d.account=t.account AND d.device_key=t.device_key
+            WHERE t.seen>?
+            UNION ALL
+            SELECT x.account,a.key AS device_key,x.seen FROM xray_sessions x
+            JOIN accounts a ON a.id=x.account WHERE a.key IS NOT NULL AND x.seen>?
+            UNION ALL
+            SELECT s.account,a.key AS device_key,s.seen FROM sessions s
+            JOIN accounts a ON a.id=s.account WHERE a.key IS NOT NULL AND s.seen>?
+        ), live_counts AS (
+            SELECT account,COUNT(DISTINCT device_key) AS live_count,MAX(seen) AS last_seen
+            FROM live_devices GROUP BY account
+        ), registered AS (
+            SELECT account,COUNT(*) AS device_count FROM trial_devices GROUP BY account
+        ), usage_totals AS (
+            SELECT account,SUM(up) AS uploaded_bytes,SUM(down) AS downloaded_bytes
+            FROM usage GROUP BY account
+        )
+        SELECT a.*,COALESCE(r.device_count,0) AS device_count,
+               COALESCE(l.live_count,0) AS live_count,l.last_seen,
+               COALESCE(u.uploaded_bytes,0) AS uploaded_bytes,
+               COALESCE(u.downloaded_bytes,0) AS downloaded_bytes
+        FROM accounts a
+        LEFT JOIN registered r ON r.account=a.id
+        LEFT JOIN live_counts l ON l.account=a.id
+        LEFT JOIN usage_totals u ON u.account=a.id
+        WHERE a.deleted=0 ORDER BY a.created DESC,a.id
+        """
+        now = self.now()
         with self.db() as db:
-            return [self.view(r) for r in db.execute('SELECT a.*,COALESCE(t.seen,s.seen,x.seen) AS last_seen, (SELECT COUNT(*) FROM trial_devices d WHERE d.account=a.id) AS device_count FROM accounts a LEFT JOIN sessions s ON s.account=a.id LEFT JOIN xray_sessions x ON x.account=a.id LEFT JOIN (SELECT account,MAX(seen) AS seen FROM trial_xray_sessions GROUP BY account) t ON t.account=a.id WHERE a.deleted=0 ORDER BY a.created DESC')]
+            return [self.view(r) for r in db.execute(query, (now-30, now-30, now-10))]
 
     @staticmethod
     def validate_key(key):
