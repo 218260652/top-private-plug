@@ -34,7 +34,7 @@ server credentials or activation codes are added to the account response.
 ## Visual and functional verification
 
 The gold/navy layout includes trial/paid summaries, responsive account cards,
-subtle metric/live-state animation and reduced-motion support. Desktop and 390px
+subtle metric/live-state animation and reduced-motion support. Desktop and 320px/390px
 mobile browser checks covered sign-in, summary counts, trial/paid/status/search
 filters, escaping an HTML-like account label, preserving expanded details across
 refresh, account editor opening, import-template controls, activity log,

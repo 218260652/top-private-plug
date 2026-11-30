@@ -27,7 +27,7 @@ with sync_playwright() as p:
  page.locator('[data-edit-account]').first.click();page.locator('#edit-dialog').wait_for(state='visible')
  assert page.locator('#edit-form [name=label]').input_value()!=''
  page.locator('#edit-cancel').click();assert not page.locator('#edit-dialog').is_visible()
- page.set_viewport_size({'width':390,'height':844});page.screenshot(path='/tmp/dashboard-accounts-mobile.png',full_page=True)
+ page.set_viewport_size({'width':320,'height':740});assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth');page.set_viewport_size({'width':390,'height':844});page.screenshot(path='/tmp/dashboard-accounts-mobile.png',full_page=True)
  assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'mobile horizontal overflow'
  page.get_by_role('button',name='Overview',exact=False).first.click();page.screenshot(path='/tmp/dashboard-overview-mobile.png',full_page=True)
  assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
