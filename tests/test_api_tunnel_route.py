@@ -32,7 +32,10 @@ public class ApiHarness {
   int before=calls;vault.origin="https://different.example";
   try {api.request("/v1/status",null,true);throw new AssertionError();}catch(Exception expected){}
   check(calls==before); // no direct fallback across an account-origin change
-  Api.clearTunnel();api.request("/v1/status",null,true);check(last==null);
+  Api.clearTunnel();before=calls;
+  try{api.request("/v1/status",null,true);throw new AssertionError();}catch(Exception expected){}
+  check(calls==before); // tunnel-only client never falls back to direct HTTPS
+  api=new Api(vault);api.request("/v1/status",null,true);check(last==null);
   check(ConnectionReport.snapshot().contains("TUNNEL_ACCOUNT /v1/challenge"));
   check(!ConnectionReport.snapshot().contains("secret-token"));
   org.json.JSONArray profiles=new org.json.JSONArray(new org.json.JSONObject().put("id","profile-A").put("engine","xray"));
@@ -68,6 +71,7 @@ public class ApiHarness {
 }
 class Vault {
  boolean saved,failSave;int writes;String origin="https://account.example";
+ void accountSnapshot(org.json.JSONObject a,String t,String o){}
  String endpoint(){return origin;}String token(){return "secret-token";}void token(String s){}
  org.json.JSONObject bootstrap(String id){return saved?new org.json.JSONObject():null;}
  void bootstrap(String id,org.json.JSONObject result,String token,String origin)throws Exception{

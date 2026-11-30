@@ -22,7 +22,7 @@ public final class MainActivity extends Activity {
     LinearLayout root,content,navigation; ScrollView scroll; Vault vault; Api api;
     JSONObject account; JSONArray profiles=new JSONArray(),points=new JSONArray();
     String tab="Home",carrier="MTN",selectedProfile="",lastError="",renderedTunnelState="",renderedTunnelDetail="",renderedTab="";
-    boolean busy,refreshing,visible,renderedBalanceFresh; long accountSyncedAt; int graphHours=1; long nextAccountRefresh,metricAt,lastUp,lastDown;
+    boolean busy,refreshing,savingProfiles,visible,renderedBalanceFresh; long accountSyncedAt; int graphHours=1; long nextAccountRefresh,metricAt,lastUp,lastDown;
     final TrafficMeter meter=new TrafficMeter();double uploadRate,downloadRate; final ArrayList<Float> liveSamples=new ArrayList<>();
     final ExecutorService network=Executors.newSingleThreadExecutor(),backgroundNetwork=Executors.newSingleThreadExecutor();
     final Handler handler=new Handler(Looper.getMainLooper()); SharedPreferences prefs; Bitmap planet; String activationDraft="";
@@ -30,17 +30,18 @@ public final class MainActivity extends Activity {
     final Runnable poll=new Runnable(){public void run(){if(!visible)return;long now=SystemClock.elapsedRealtime();
         boolean connected="Connected".equals(TunnelService.state);meter.sample(connected,TunnelService.uploaded,TunnelService.downloaded,now);uploadRate=meter.uploadMbps;downloadRate=meter.downloadMbps;
         if(connected){liveSamples.add((float)(uploadRate+downloadRate));if(liveSamples.size()>45)liveSamples.remove(0);}
-        if(!busy&&!refreshing&&!vault.token().isEmpty()&&now>=nextAccountRefresh&&("Connected".equals(TunnelService.state)||("Disconnected".equals(TunnelService.state)&&NetworkState.usable(MainActivity.this)))){nextAccountRefresh=now+10000;refresh();}
+        if(!busy&&!refreshing&&!vault.token().isEmpty()&&now>=nextAccountRefresh&&StartupPolicy.autoRefresh(!vault.token().isEmpty(),TunnelService.state)){nextAccountRefresh=now+10000;refresh();}
         if(renderedBalanceFresh!=balanceFresh()||!renderedTunnelState.equals(TunnelService.state)||!renderedTunnelDetail.equals(TunnelService.detail))render();else updateLiveLabels();
         handler.postDelayed(this,1000);
     }};
-    @Override public void onCreate(Bundle state){super.onCreate(state);prefs=getSharedPreferences("appearance",MODE_PRIVATE);vault=new Vault(this);api=new Api(vault);profiles=vault.catalog();chooseCarrier();
+    @Override public void onCreate(Bundle state){super.onCreate(state);prefs=getSharedPreferences("appearance",MODE_PRIVATE);vault=new Vault(this);api=new Api(vault);profiles=vault.catalog();account=vault.accountSnapshot();chooseCarrier();
+        JSONObject selection=vault.selection();if(selection!=null){carrier=selection.optString("carrier",carrier);selectedProfile=selection.optString("profile","");}
         root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(10),dp(16),dp(8));
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);root.setOnApplyWindowInsetsListener((v,insets)->{root.setPadding(dp(16),insets.getSystemWindowInsetTop()+dp(8),dp(16),insets.getSystemWindowInsetBottom()+dp(8));return insets;});setContentView(root);root.requestApplyInsets();
         updates=new UpdateController(this);if(getIntent().getBooleanExtra("show_updates",false))tab="Notifications";render();
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("show_updates",false)){tab="Notifications";render();}}
-    @Override protected void onResume(){super.onResume();visible=true;handler.removeCallbacks(poll);handler.post(poll);render();if(updates!=null)updates.check(false);}
+    @Override protected void onResume(){super.onResume();visible=true;handler.removeCallbacks(poll);handler.post(poll);render();if(updates!=null&&"Connected".equals(TunnelService.state))updates.check(false);}
     @Override protected void onPause(){visible=false;handler.removeCallbacks(poll);super.onPause();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);network.shutdownNow();backgroundNetwork.shutdownNow();if(updates!=null)updates.close();super.onDestroy();}
     @Override public void onBackPressed(){if(!tab.equals("Home")){tab="Home";render();}else super.onBackPressed();}
@@ -69,7 +70,7 @@ public final class MainActivity extends Activity {
         if(activating){LinearLayout brand=column();center(brand,"SALVATION·MAHUMANE VPN",24,CYAN,7);center(brand,"P R I V A T E  V P N",12,CYAN,6);header.addView(brand,new LinearLayout.LayoutParams(-1,-2));}
         else{TextView menu=text("☰",22,MUTED,false);menu.setGravity(Gravity.CENTER);menu.setContentDescription("Open navigation menu");menu.setOnClickListener(v->showMenu());header.addView(menu,new LinearLayout.LayoutParams(dp(32),dp(48)));
             ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_launcher);logo.setContentDescription("Salvation Mahumane VPN logo");header.addView(logo,new LinearLayout.LayoutParams(dp(46),dp(46)));
-            LinearLayout brand=column();brand.setPadding(dp(7),0,0,0);TextView name=text("SALVATION MAHUMANE VPN",16,TEXT,true);name.setMaxLines(1);name.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(brand,name,3);center(brand,"PRIVATE VPN",10,CYAN,0);header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout brand=column();brand.setPadding(dp(7),0,0,0);TextView name=text("SALVATION MAHUMANE VPN",16,TEXT,true);name.setMaxLines(1);if(Build.VERSION.SDK_INT>=26)name.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(brand,name,3);center(brand,"PRIVATE VPN",10,CYAN,0);header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
             TextView more=text("⋮",25,MUTED,true);more.setGravity(Gravity.CENTER);more.setContentDescription("More options");more.setOnClickListener(v->showMenu());header.addView(more,new LinearLayout.LayoutParams(dp(28),dp(48)));}
         add(root,header,6);
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);content=column();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -88,8 +89,9 @@ public final class MainActivity extends Activity {
         LinearLayout metrics=new LinearLayout(this);metrics.setPadding(dp(8),dp(13),dp(8),dp(13));metrics.setBackground(shape(PANEL,LINE,23));
         for(String key:new String[]{"uploaded","downloaded","latency"}){LinearLayout cell=column();center(cell,key.toUpperCase(Locale.ROOT),10,MUTED,3);TextView value=text("—",18,TEXT,true);value.setTag(key);value.setGravity(Gravity.CENTER);liveLabels.add(value);add(cell,value,0);metrics.addView(cell,new LinearLayout.LayoutParams(0,-2,1));}add(content,metrics,14);
         LinearLayout access=panel(content,CYAN);add(access,text(account==null?"Access saved":account.optString("kind").equals("trial")?"Free Trial":"Paid Access",23,TEXT,true),3);
-        String status=account==null?"CHECKING ACCOUNT":account.optString("status","unknown").toUpperCase(Locale.ROOT);add(access,text(status,15,status.equals("ACTIVE")?MINT:CYAN,false),13);
-        add(access,text("Expires: "+(account==null?"Checking…":expiry(account)),15,TEXT,false),2);add(access,text("Account: "+(account==null?"Checking…":account.optString("label",account.optString("id","—"))),14,MUTED,false),0);
+        String status=account==null?"ACCESS SAVED":account.optString("status","unknown").toUpperCase(Locale.ROOT);add(access,text(status,15,status.equals("ACTIVE")?MINT:CYAN,false),13);
+        add(access,text("Expires: "+(account==null?"Check after connecting":expiry(account)),15,TEXT,false),2);add(access,text("Account: "+(account==null?"Saved on this phone":account.optString("label",account.optString("id","—"))),14,MUTED,false),0);
+        if(account!=null&&!balanceFresh())add(access,text("Saved details · access is verified after the tunnel starts",11,MUTED,false),7);
         boolean connected="Connected".equals(TunnelService.state),connecting=!connected&&!"Disconnected".equals(TunnelService.state);
         Button connect=button(connected?"DISCONNECT":connecting?"CANCEL":"CONNECT",true,v->toggle());connect.setTextSize(16);add(content,connect,10);
         TextView state=text("",16,connected?MINT:MUTED,false);state.setTag("connection");state.setGravity(Gravity.CENTER);liveLabels.add(state);add(content,state,23);
@@ -111,7 +113,7 @@ public final class MainActivity extends Activity {
     void activationSuccess(){LinearLayout box=column();box.setPadding(dp(22),dp(20),dp(22),dp(20));box.setBackground(shape(PANEL,CYAN,22));center(box,"✓",70,MINT,8);center(box,"Access activated!",24,TEXT,12);TextView body=text("The server has recorded your start time. You can now connect to the VPN.",15,MUTED,false);body.setGravity(Gravity.CENTER);add(box,body,20);AlertDialog dialog=new AlertDialog.Builder(this).setView(box).create();add(box,button("OK",true,v->dialog.dismiss()),0);dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);}
     boolean balanceFresh(){return account!=null && accountSyncedAt>0 && SystemClock.elapsedRealtime()-accountSyncedAt<30000;}
     void planCard(){LinearLayout c=card();add(c,text("Your access",16,TEXT,true),9);if(account==null){add(c,text("Activate your access to see its limits.",14,MUTED,false),0);return;}String status=account.optString("status","unknown");add(c,text(status.equals("active")?"● ACTIVE":status.toUpperCase(Locale.ROOT),12,status.equals("active")?MINT:YELLOW,true),10);
-        if(!balanceFresh()){add(c,text("Balance temporarily unavailable",21,TEXT,true),8);add(c,text("Refresh your account to see your latest usage and remaining data.",13,MUTED,false),12);add(c,button("Refresh",true,v->refresh()),10);row(c,"chat","Contact support","Help with your account",MINT,()->openUrl(PurchaseRequest.supportUrl(carrier,null)));return;}
+        if(!balanceFresh())add(c,text("Saved account details. Connect to update usage and verify access.",13,MUTED,false),12);
         if(tab.equals("Usage")){LinearLayout details=new LinearLayout(this);PremiumArt gauge=new PremiumArt(this,"remaining",180);details.addView(gauge,new LinearLayout.LayoutParams(0,dp(180),1));LinearLayout nums=column();nums.setPadding(dp(10),dp(25),0,0);add(nums,text("Used  "+bytes(account.optLong("used")),13,CYAN,true),15);add(nums,text("Total plan\n"+bytes(account.optLong("quota")),14,MUTED,true),0);details.addView(nums,new LinearLayout.LayoutParams(0,-2,1));add(c,details,7);}else{add(c,text(bytes(account.optLong("remaining_bytes"))+" remaining",23,TEXT,true),10);ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setProgress((int)Math.max(0,Math.min(1000,1000.0*account.optLong("remaining_bytes")/Math.max(1,account.optLong("quota")))));progress.setProgressTintList(android.content.res.ColorStateList.valueOf(CYAN));add(c,progress,8);}
         add(c,text(bytes(account.optLong("used"))+" used of "+bytes(account.optLong("quota"))+" • upload + download",11,MUTED,false),13);add(c,text("Expires: "+expiry(account)+"\nNetwork: "+carrier,12,MUTED,false),14);row(c,"chat","Top up via WhatsApp","Choose data, price and validity",MINT,()->{tab="Plans";render();});}
     void liveCard(){LinearLayout c=card();add(c,text("Live usage   ● LIVE",18,TEXT,true),13);TextView counters=text("",17,CYAN,true);counters.setTag("counters");liveLabels.add(counters);add(c,counters,4);art(c,"spark",42);TextView session=text("",12,MUTED,false);session.setTag("session");liveLabels.add(session);add(c,session,0);}
@@ -207,19 +209,15 @@ public final class MainActivity extends Activity {
     void toggle() {
         if("Disconnecting".equals(TunnelService.state)){message("The tunnel is closing. Please wait before reconnecting.");return;}
         if(!"Disconnected".equals(TunnelService.state)){startService(new Intent(this,TunnelService.class).setAction("STOP"));handler.postDelayed(this::render,300);return;}
-        if(busy)return;
-        if(refreshing){message("Wait for connection settings to finish saving, then connect.");return;}
-        if(!hasSavedProfile()&&!NetworkState.usable(this)){message("No saved connection settings for "+carrier+". Turn on Wi-Fi, tap Refresh connection settings, and wait for Connection settings saved. Then test mobile data again.");return;}
-        AccessState.State access=accessState();
-        if(access==AccessState.State.ACTIVATION_REQUIRED){codeDialog(false);return;}
-        if(access==AccessState.State.CHECK_REQUIRED && !hasSavedProfile()){
-            if(!refreshing)refresh();
-            message("Your activation is saved. We need to reach the account service before connecting. Check your internet or try Wi-Fi, then retry the account check.");return;
+        if(busy||savingProfiles)return;
+        if(StartupPolicy.blocksConnect(false,refreshing,hasSavedProfile())){message("Wait for connection settings to finish saving, then connect.");return;}
+        if(accessState()==AccessState.State.ACTIVATION_REQUIRED){codeDialog(false);return;}
+        if(!hasSavedProfile()){
+            message("No saved connection settings for "+carrier+". Use Wi-Fi once and choose Refresh connection settings. After saving, Connect starts your tunnel before account checks.");return;
         }
-        if(access==AccessState.State.INACTIVE && !hasSavedProfile()){message("The service last reported your account as "+account.optString("status","unavailable")+". Retry the account check or contact your admin.");return;}
         JSONArray available=carrierProfiles();if(available.length()==0){message("No assigned profile for "+carrier+".");return;}
         boolean found=false;for(int i=0;i<available.length();i++)if(available.optJSONObject(i).optString("id").equals(selectedProfile))found=true;
-        if(!found || (!NetworkState.usable(this) && vault.bootstrap(selectedProfile)==null)) {
+        if(!found || vault.bootstrap(selectedProfile)==null) {
             selectedProfile=available.optJSONObject(0).optString("id");
             for(int i=0;i<available.length();i++) if(vault.bootstrap(available.optJSONObject(i).optString("id"))!=null) {selectedProfile=available.optJSONObject(i).optString("id");break;}
         }
@@ -228,7 +226,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) { super.onActivityResult(request,result,data);if(request==77&&result==RESULT_OK)startTunnel(); }
     void startTunnel() {
-        if(busy||refreshing){message("Wait for connection settings to finish saving, then connect.");return;}
+        if(StartupPolicy.blocksConnect(busy||savingProfiles,refreshing,hasSavedProfile())){message("Wait for connection settings to finish saving, then connect.");return;}
+        try{vault.selection(selectedProfile,carrier);}catch(Exception error){message("Could not save the selected connection. Please retry.");return;}
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},78);
         Intent service=new Intent(this,TunnelService.class).putExtra("profile_id",selectedProfile);
         if(Build.VERSION.SDK_INT>=26)startForegroundService(service);else startService(service);handler.postDelayed(this::render,400);
@@ -265,7 +264,7 @@ public final class MainActivity extends Activity {
                     } else if(quiet){lastError=balanceFresh()?"Connection settings could not refresh. Try again shortly.":CustomerMessage.balance();}
                     else {lastError=error instanceof Api.HttpError?CustomerMessage.forStatus(((Api.HttpError)error).status):CustomerMessage.connection();message(lastError);}
                 });
-            } finally { handler.post(()->{if(quiet)refreshing=false;else busy=false;if(visible)render();}); }
+            } finally { handler.post(()->{if(quiet){refreshing=false;savingProfiles=false;}else busy=false;if(visible)render();}); }
         });
     }
     void chooseCarrier() { try{android.telephony.TelephonyManager tm=(android.telephony.TelephonyManager)getSystemService(Context.TELEPHONY_SERVICE);String op=tm==null?"":tm.getNetworkOperator();if(op.equals("65510"))carrier="MTN";else if(op.equals("65502"))carrier="Telkom";else if(op.equals("65507"))carrier="Cell C";}catch(Exception ignored){} if(profiles==null)profiles=new JSONArray();
@@ -276,18 +275,39 @@ public final class MainActivity extends Activity {
 if(carrierProfiles().length()==0&&profiles.length()>0)carrier=profiles.optJSONObject(0).optString("carrier","MTN"); }
     void refresh() { refresh(false); }
     void refresh(boolean replaceSaved) {
+        if(busy||refreshing)return;
         if(!"Disconnected".equals(TunnelService.state)&&!"Connected".equals(TunnelService.state))return;
-        if("Disconnected".equals(TunnelService.state)&&!NetworkState.usable(this)) {
-            lastError=hasSavedProfile()?"Mobile internet is unavailable. Tap Connect to verify through your saved profile.":"No saved connection settings for "+carrier+". Use Wi-Fi once and tap Refresh connection settings.";render();return;
+        if("Disconnected".equals(TunnelService.state)&&!replaceSaved) {
+            lastError="";render();return;
         }
-        final String token=vault.token(), endpoint=vault.endpoint(); runNetwork(()->{JSONObject a;try{a=api.request("/v1/status",null,true);}catch(Exception e){handler.post(()->{if(token.equals(vault.token())&&endpoint.equals(vault.endpoint()))accountSyncedAt=0;});throw e;}handler.post(()->{if(token.equals(vault.token())&&endpoint.equals(vault.endpoint())){account=a;accountSyncedAt=SystemClock.elapsedRealtime();render();}});JSONArray p=api.request("/v1/profiles",null,true).getJSONArray("profiles");if(token.equals(vault.token())&&endpoint.equals(vault.endpoint())){vault.catalog(p);if("Disconnected".equals(TunnelService.state))api.prepareProfiles(p,replaceSaved);}JSONArray history=tab.equals("Usage")?fetchHistory():null;handler.post(()->{if(!token.equals(vault.token())||!endpoint.equals(vault.endpoint()))return;updates.accountAlerts(a);profiles=p;if(history!=null)points=history;chooseCarrier();render();});},true); }
-    void loadGraph() { if(vault.token().isEmpty())return;runNetwork(()->{JSONArray data=fetchHistory();handler.post(()->{points=data;render();});}); }
+        if("Disconnected".equals(TunnelService.state)&&!NetworkState.usable(this)) {
+            lastError="Use Wi-Fi once to save or replace connection settings.";render();return;
+        }
+        final String token=vault.token(), endpoint=vault.endpoint();
+        final Api refreshApi=new Api(vault);
+        if(!replaceSaved || "Connected".equals(TunnelService.state))refreshApi.tunnelOnly();
+        savingProfiles=replaceSaved;
+        runNetwork(()->{
+            JSONObject a=refreshApi.request("/v1/status",null,true);
+            vault.accountSnapshot(a,token,endpoint);
+            handler.post(()->{if(token.equals(vault.token())&&endpoint.equals(vault.endpoint())){account=a;accountSyncedAt=SystemClock.elapsedRealtime();render();}});
+            JSONArray p=refreshApi.request("/v1/profiles",null,true).getJSONArray("profiles");
+            if(token.equals(vault.token())&&endpoint.equals(vault.endpoint())){
+                vault.catalog(p);
+                if(replaceSaved&&"Disconnected".equals(TunnelService.state))refreshApi.prepareProfiles(p,true);
+            }
+            JSONArray history=tab.equals("Usage")?fetchHistory():null;
+            handler.post(()->{if(!token.equals(vault.token())||!endpoint.equals(vault.endpoint()))return;updates.accountAlerts(a);profiles=p;if(history!=null)points=history;chooseCarrier();render();});
+        },true);
+    }
+    void loadGraph() { if(vault.token().isEmpty())return;if(!"Connected".equals(TunnelService.state)){points=vault.history(graphHours);render();return;}runNetwork(()->{JSONArray data=fetchHistory();handler.post(()->{points=data;render();});}); }
     void message(String value) { if(!isFinishing())new AlertDialog.Builder(this).setMessage(value).setPositiveButton("OK",null).show(); }
     String bytes(long value) { if(value>=1e9)return String.format(Locale.US,"%.2f GB",value/1e9);if(value>=1e6)return String.format(Locale.US,"%.1f MB",value/1e6);if(value>=1000)return String.format(Locale.US,"%.1f KB",value/1000.0);return value+" B"; }
     String expiry(JSONObject a) { if(a.isNull("expires"))return "On first activation";SimpleDateFormat f=new SimpleDateFormat("dd MMM yyyy HH:mm:ss",Locale.UK);f.setTimeZone(TimeZone.getTimeZone("Africa/Johannesburg"));return f.format(new Date(a.optLong("expires")*1000)); }
     JSONArray fetchHistory() throws Exception {
         String expectedToken=vault.token(),expectedOrigin=vault.endpoint();
-        JSONArray fresh=api.request("/v1/usage?hours="+(graphHours==168?24:graphHours),null,true).getJSONArray("points");
+        Api historyApi=new Api(vault);historyApi.tunnelOnly();
+        JSONArray fresh=historyApi.request("/v1/usage?hours="+(graphHours==168?24:graphHours),null,true).getJSONArray("points");
         return vault.mergeHistory(fresh,graphHours,expectedToken,expectedOrigin);
     }
     void drawIcon(Canvas c,String kind,float x,float y,float size,int color){c.save();c.translate(x,y);c.scale(size/48,size/48);Paint p=new Paint(3);p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);Path path=new Path();

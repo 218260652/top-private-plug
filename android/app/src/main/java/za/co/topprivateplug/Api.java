@@ -26,6 +26,8 @@ final class Api {
     static Proxy updateProxy() { ControlRoute route=tunnelRoute; return route==null?null:route.proxy; }
     static void clearTunnel() { tunnelRoute=null; }
     private final Vault vault;
+    private boolean tunnelRequired;
+    void tunnelOnly() { tunnelRequired=true; }
     Api(Vault vault) { this.vault = vault; }
     JSONObject request(String path, JSONObject data, boolean authenticated) throws Exception {
         String endpoint = vault.endpoint();
@@ -33,6 +35,7 @@ final class Api {
         URL url = new URL(endpoint + path);
         if (!"https".equals(url.getProtocol())) throw new Exception("The service address must use HTTPS.");
         ControlRoute route=tunnelRoute;
+        if(tunnelRequired && route==null) throw new Exception("Connect the saved tunnel before checking your account.");
         if(route!=null && !route.endpoint.equals(endpoint)) throw new Exception("Disconnect before changing the account service.");
         if(route!=null && route.beforeRequest!=null)route.beforeRequest.run();
         HttpsURLConnection connection = (HttpsURLConnection)(route==null?url.openConnection():url.openConnection(route.proxy));
@@ -90,6 +93,7 @@ final class Api {
             .put("signature", DeviceKey.sign(challenge.getString("message")));
     }
     void verifyTunnel() throws Exception {
+        tunnelOnly();
         if(tunnelRoute==null) throw new Exception("Start the saved tunnel before checking connectivity.");
         ConnectionReport.stage(ConnectionReport.Stage.TUNNEL_PROBE);
         JSONObject result=request("/health",null,false);
@@ -98,7 +102,9 @@ final class Api {
     }
     JSONObject activate(String code) throws Exception {
         JSONObject result = request("/v1/activate", proof("activate").put("code", code.trim()), false);
-        vault.token(result.getString("token")); return result.getJSONObject("account");
+        vault.token(result.getString("token"));
+        JSONObject account=result.getJSONObject("account");
+        vault.accountSnapshot(account,vault.token(),vault.endpoint());return account;
     }
     JSONObject connect(String profile) throws Exception { return request("/v1/connect", proof("connect").put("profile_id", profile), true); }
     void prepareProfiles(org.json.JSONArray profiles) throws Exception { prepareProfiles(profiles,false); }

@@ -89,7 +89,7 @@ public final class TunnelService extends VpnService {
         }
         reconnectAllowed = false;
         stopping.set(true);
-        if (foreground) { stopForeground(STOP_FOREGROUND_REMOVE); foreground = false; }
+        if (foreground) { if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_REMOVE);else stopForeground(true); foreground = false; }
         state = "Disconnected";
         stopSelf();
     }
@@ -152,6 +152,7 @@ public final class TunnelService extends VpnService {
             if (profileId == null) throw new Exception("Choose a connection profile.");
             Vault vault=new Vault(this);
             Api api = new Api(vault);
+            api.tunnelOnly();
             try(java.net.ServerSocket reservation=new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
                 controlPort=reservation.getLocalPort();
             }

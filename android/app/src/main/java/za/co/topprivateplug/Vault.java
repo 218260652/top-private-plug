@@ -19,7 +19,7 @@ final class Vault {
     private final Context context;
     Vault(Context context) { this.context=context.getApplicationContext();DeviceKey.initialize(context);prefs = context.getSharedPreferences("tpp", Context.MODE_PRIVATE); }
     String endpoint() { return prefs.getString("endpoint", DEFAULT_SERVICE_ORIGIN); }
-    void endpoint(String value) { synchronized(Vault.class) { prefs.edit().putString("endpoint", value).remove("token").remove("catalog").remove("bootstrap").remove("history").commit();
+    void endpoint(String value) { synchronized(Vault.class) { prefs.edit().putString("endpoint", value).remove("token").remove("catalog").remove("bootstrap").remove("history").remove("account_snapshot").remove("selection").commit();
     } }
     private SecretKey legacyKey() throws Exception {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
@@ -70,7 +70,7 @@ final class Vault {
         return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), "UTF-8");
     }
     void token(String value) throws Exception { synchronized(Vault.class) {
-        SharedPreferences.Editor edit=prefs.edit().remove("catalog").remove("bootstrap").remove("history");
+        SharedPreferences.Editor edit=prefs.edit().remove("catalog").remove("bootstrap").remove("history").remove("account_snapshot").remove("selection");
         if(value.isEmpty()) edit.remove("token"); else edit.putString("token",encrypt(value));
         if(!edit.commit()) throw new Exception("Could not save access on this phone.");
 
@@ -96,6 +96,42 @@ final class Vault {
             return scope().equals(value.optString("scope"))?value.getJSONArray("profiles"):new JSONArray();
         } catch(Exception ignored) { return new JSONArray(); }
 
+    } }
+    void accountSnapshot(JSONObject account,String expectedToken,String expectedOrigin) throws Exception { synchronized(Vault.class) {
+        if(token().isEmpty() || !expectedToken.equals(token()) || !expectedOrigin.equals(endpoint()))
+            throw new Exception("Saved access changed during account update.");
+        JSONObject data=new JSONObject().put("scope",scope()).put("account",account);
+        if(!prefs.edit().putString("account_snapshot",encrypt(data.toString())).commit())
+            throw new Exception("Could not save account details.");
+    } }
+    JSONObject accountSnapshot() { synchronized(Vault.class) {
+        try {
+            if(token().isEmpty())return null;
+            JSONObject data=new JSONObject(decrypt(prefs.getString("account_snapshot","")));
+            return scope().equals(data.optString("scope"))?data.getJSONObject("account"):null;
+        } catch(Exception ignored){return null;}
+    } }
+    void selection(String profile,String carrier) throws Exception { synchronized(Vault.class) {
+        if(token().isEmpty())return;
+        JSONObject data=new JSONObject().put("scope",scope()).put("profile",profile).put("carrier",carrier);
+        if(!prefs.edit().putString("selection",encrypt(data.toString())).commit())throw new Exception("Could not save selected connection.");
+    } }
+    JSONObject selection() { synchronized(Vault.class) {
+        try {
+            if(token().isEmpty())return null;
+            JSONObject data=new JSONObject(decrypt(prefs.getString("selection","")));
+            return scope().equals(data.optString("scope"))?data:null;
+        }catch(Exception ignored){return null;}
+    } }
+    JSONArray history(int hours) { synchronized(Vault.class) {
+        JSONArray result=new JSONArray();
+        try {
+            JSONObject data=new JSONObject(decrypt(prefs.getString("history","")));
+            if(!scope().equals(data.optString("scope")))return result;
+            JSONArray values=data.getJSONArray("points");long cutoff=System.currentTimeMillis()/1000-hours*3600L;
+            for(int i=0;i<values.length();i++){JSONObject value=values.getJSONObject(i);if(value.getLong("at")>=cutoff)result.put(value);}
+        }catch(Exception ignored){}
+        return result;
     } }
     void bootstrap(String profileId, JSONObject result, String expectedToken, String expectedOrigin) throws Exception { synchronized(Vault.class) {
         if(!expectedToken.equals(token()) || !expectedOrigin.equals(endpoint())) throw new Exception("Saved access changed during connection. Retry.");

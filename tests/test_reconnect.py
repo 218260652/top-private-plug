@@ -11,6 +11,7 @@ class RecoveryTests(unittest.TestCase):
   harness=r'''package za.co.topprivateplug;
 import java.util.*;
 import java.util.concurrent.atomic.*;
+class Build {static class VERSION {static int SDK_INT=35;}}
 class Api { static class HttpError extends Exception { final int status; HttpError(int s){status=s;} } }
 public class RecoveryHarness {
  static final int STOP_FOREGROUND_REMOVE=1;
@@ -21,7 +22,7 @@ public class RecoveryHarness {
  Runnable retryTask; final Main main=new Main();
  static class Main { Runnable delayed;long delay;void postDelayed(Runnable r,long ms){delayed=r;delay=ms;}void removeCallbacks(Runnable r){if(delayed==r)delayed=null;} }
  static class Vault { RecoveryHarness s;Vault(RecoveryHarness s){this.s=s;}String token(){return s.token;}String endpoint(){return s.endpoint;} }
- void stopForeground(int flags){foreground=false;}void stopSelf(){stops++;}void showNotification(String s){}
+ void stopForeground(boolean remove){foreground=false;}void stopForeground(int flags){foreground=false;}void stopSelf(){stops++;}void showNotification(String s){}
  void stopTunnel(){stops++;}void beginAttempt(){starts++;}
  static void check(boolean b,String s){if(!b)throw new AssertionError(s);}
  public static void main(String[] args)throws Exception {
@@ -40,7 +41,7 @@ public class RecoveryHarness {
   s.onCleanupComplete();check(s.starts==5&&s.stops==1&&state.equals("Disconnected")&&!s.foreground,"Exceeded five retries");
   s=new RecoveryHarness();s.onCleanupComplete();s.requestStop();check(s.main.delayed==null&&!s.reconnectAllowed&&!s.retryPending,"Stop did not cancel scheduled reconnect");
   s=new RecoveryHarness();s.onCleanupComplete();s.token="changed";s.main.delayed.run();check(s.starts==0&&!s.reconnectAllowed,"Restarted after logout/account change");
-  s=new RecoveryHarness();s.retryFailure=false;s.onCleanupComplete();check(s.main.delayed==null&&s.stops==1,"Retried terminal authorization failure");
+  Build.VERSION.SDK_INT=21;s=new RecoveryHarness();s.retryFailure=false;s.onCleanupComplete();check(s.main.delayed==null&&s.stops==1,"Retried terminal authorization failure");
   System.out.println("PASS");
  }
 '''+method(source,'onCleanupComplete')+'\n'+method(source,'requestStop')+'\n}\n'

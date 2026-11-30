@@ -28,3 +28,29 @@ Validation: Java compilation, release-signature verification, API 21 native
 binary notes and packaged ABI inspection, plus 115 automated checks including
 notification and PendingIntent branches for API levels 21 through 35. Physical
 Android 5 device operation has not been verified in this workspace.
+
+
+## Restart fix — version 1.0.3
+
+Version code 103 keeps the API 21 native engines, four processor ABIs, 16 KB
+alignment and the owner signing identity. The disconnected Activity does not
+start background account requests. Connect uses the saved profile first; account
+checks and usage refreshes then use a client that requires the tunnel route.
+Losing that route cannot switch an in-flight refresh to direct HTTPS.
+
+The last confirmed account details, selected profile and network are encrypted
+and scoped to the saved token and service origin. They are restored for display
+when the Activity is recreated. They do not grant offline browsing or bypass
+server expiry, suspension, quota, device limits or fresh connection leases.
+Existing installations without an account snapshot can still reconnect using
+their already saved profile. The snapshot is filled after the next successful
+account response. Logout and changing the service origin clear the scoped data.
+
+Cached graphs can be viewed without a direct account request. Manual replacement
+of connection settings remains an explicit action requiring reachability and
+blocks overlapping Connect while those settings are being saved.
+
+Regression checks cover encrypted cache recreation, token/origin changes,
+corrupt cache isolation, omitted cached leases, disconnected refresh making no
+requests, tunnel-only refresh routing, and reconnect cleanup on old Android.
+Physical carrier/reopen testing is still required on the user's phone.
