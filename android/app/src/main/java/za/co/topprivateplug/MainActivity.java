@@ -142,7 +142,11 @@ public final class MainActivity extends Activity {
     }
     String networkSummary() {
         try {
-            android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+            android.net.ConnectivityManager manager=(android.net.ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+            if(Build.VERSION.SDK_INT<23) {
+                android.net.NetworkInfo info=manager.getActiveNetworkInfo();
+                return "Current network: "+(info==null?"unavailable":info.getTypeName())+"\n";
+            }
             android.net.NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
             if(caps==null)return "Current network: unavailable\n";
             String transport=caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)?"VPN":
@@ -226,7 +230,8 @@ public final class MainActivity extends Activity {
     void startTunnel() {
         if(busy||refreshing){message("Wait for connection settings to finish saving, then connect.");return;}
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},78);
-        startForegroundService(new Intent(this,TunnelService.class).putExtra("profile_id",selectedProfile));handler.postDelayed(this::render,400);
+        Intent service=new Intent(this,TunnelService.class).putExtra("profile_id",selectedProfile);
+        if(Build.VERSION.SDK_INT>=26)startForegroundService(service);else startService(service);handler.postDelayed(this::render,400);
     }
     void codeDialog(boolean trial) {
         if(!"Disconnected".equals(TunnelService.state)){message("Disconnect before activating another code.");return;}
@@ -263,7 +268,7 @@ public final class MainActivity extends Activity {
             } finally { handler.post(()->{if(quiet)refreshing=false;else busy=false;if(visible)render();}); }
         });
     }
-    void chooseCarrier() { try{android.telephony.TelephonyManager tm=getSystemService(android.telephony.TelephonyManager.class);String op=tm==null?"":tm.getNetworkOperator();if(op.equals("65510"))carrier="MTN";else if(op.equals("65502"))carrier="Telkom";else if(op.equals("65507"))carrier="Cell C";}catch(Exception ignored){} if(profiles==null)profiles=new JSONArray();
+    void chooseCarrier() { try{android.telephony.TelephonyManager tm=(android.telephony.TelephonyManager)getSystemService(Context.TELEPHONY_SERVICE);String op=tm==null?"":tm.getNetworkOperator();if(op.equals("65510"))carrier="MTN";else if(op.equals("65502"))carrier="Telkom";else if(op.equals("65507"))carrier="Cell C";}catch(Exception ignored){} if(profiles==null)profiles=new JSONArray();
         if(account==null&&!hasSavedProfile())for(int i=0;i<profiles.length();i++) {
             JSONObject saved=profiles.optJSONObject(i);
             if(saved!=null&&vault.bootstrap(saved.optString("id"))!=null) {carrier=saved.optString("carrier","MTN");selectedProfile=saved.optString("id");break;}

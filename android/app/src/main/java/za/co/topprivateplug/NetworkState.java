@@ -7,7 +7,11 @@ import android.net.NetworkCapabilities;
 final class NetworkState {
     static boolean validated(Context context) {
         try {
-            ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+            ConnectivityManager manager=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if(android.os.Build.VERSION.SDK_INT<23) {
+                android.net.NetworkInfo info=manager.getActiveNetworkInfo();
+                return info!=null && info.isConnected();
+            }
             NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
             return caps!=null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
         } catch(Exception ignored) { return false; }
@@ -23,7 +27,11 @@ final class NetworkState {
      */
     static boolean usable(Context context) {
         try {
-            ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
+            ConnectivityManager manager=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if(android.os.Build.VERSION.SDK_INT<23) {
+                android.net.NetworkInfo info=manager.getActiveNetworkInfo();
+                return info!=null && info.isConnected();
+            }
             NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
             return caps!=null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
         } catch(Exception ignored) { return false; }

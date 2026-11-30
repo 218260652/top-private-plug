@@ -16,11 +16,34 @@ import javax.crypto.spec.GCMParameterSpec;
 final class Vault {
     static final String DEFAULT_SERVICE_ORIGIN = "https://top-private-plug-admin.onrender.com";
     private final SharedPreferences prefs;
-    Vault(Context context) { prefs = context.getSharedPreferences("tpp", Context.MODE_PRIVATE); }
+    private final Context context;
+    Vault(Context context) { this.context=context.getApplicationContext();DeviceKey.initialize(context);prefs = context.getSharedPreferences("tpp", Context.MODE_PRIVATE); }
     String endpoint() { return prefs.getString("endpoint", DEFAULT_SERVICE_ORIGIN); }
     void endpoint(String value) { synchronized(Vault.class) { prefs.edit().putString("endpoint", value).remove("token").remove("catalog").remove("bootstrap").remove("history").commit();
     } }
+    private SecretKey legacyKey() throws Exception {
+        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
+        String wrapped=prefs.getString("legacy_wrapped_storage","");
+        if(!store.containsAlias("tpp_storage_rsa")) {
+            if(!wrapped.isEmpty()) throw new Exception("Saved storage key is unavailable.");
+            LegacyKeys.generate(context,"tpp_storage_rsa","RSA",2048);
+        }
+        Cipher rsa=Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        byte[] bytes;
+        if(wrapped.isEmpty()) {
+            bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
+            rsa.init(Cipher.ENCRYPT_MODE,store.getCertificate("tpp_storage_rsa").getPublicKey());
+            if(!prefs.edit().putString("legacy_wrapped_storage",Base64.encodeToString(rsa.doFinal(bytes),Base64.NO_WRAP)).commit())
+                throw new Exception("Could not save encrypted storage key.");
+        } else {
+            rsa.init(Cipher.DECRYPT_MODE,store.getKey("tpp_storage_rsa",null));
+            bytes=rsa.doFinal(Base64.decode(wrapped,Base64.NO_WRAP));
+        }
+        try { return new javax.crypto.spec.SecretKeySpec(bytes,"AES"); }
+        finally { java.util.Arrays.fill(bytes,(byte)0); }
+    }
     private SecretKey key() throws Exception {
+        if(android.os.Build.VERSION.SDK_INT<23 || prefs.contains("legacy_wrapped_storage")) return legacyKey();
         KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
         if (!store.containsAlias("tpp_storage")) {
             KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
@@ -31,7 +54,12 @@ final class Vault {
         return (SecretKey)store.getKey("tpp_storage", null);
     }
     private String encrypt(String value) throws Exception {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, key());
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        SecretKey storageKey=key();
+        if(android.os.Build.VERSION.SDK_INT<23 || prefs.contains("legacy_wrapped_storage")) {
+            byte[] iv=new byte[12];new java.security.SecureRandom().nextBytes(iv);
+            cipher.init(Cipher.ENCRYPT_MODE,storageKey,new GCMParameterSpec(128,iv));
+        } else cipher.init(Cipher.ENCRYPT_MODE,storageKey);
         return Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(cipher.doFinal(value.getBytes("UTF-8")), Base64.NO_WRAP);
     }
     private String decrypt(String value) throws Exception {

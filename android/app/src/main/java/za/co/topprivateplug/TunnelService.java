@@ -115,13 +115,13 @@ public final class TunnelService extends VpnService {
         return START_NOT_STICKY;
     }
     private void showNotification(String text) {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("vpn", "VPN connection", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent activity = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, TunnelService.class).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification notification = new Notification.Builder(this, "vpn").setSmallIcon(za.co.topprivateplug.R.drawable.ic_launcher)
+        NotificationManager manager = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+
+        PendingIntent activity = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), AndroidCompat.pendingFlags());
+        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, TunnelService.class).setAction("STOP"), AndroidCompat.pendingFlags());
+        Notification notification = AndroidCompat.notification(this,"vpn","VPN connection",2).setSmallIcon(za.co.topprivateplug.R.drawable.ic_launcher)
             .setContentTitle("Salvation Mahumane VPN").setContentText(text).setContentIntent(activity).setOngoing(true)
-            .addAction(new Notification.Action.Builder(null, "Disconnect", stop).build()).build();
+            .addAction(za.co.topprivateplug.R.drawable.ic_launcher, "Disconnect", stop).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(10, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED);
         else startForeground(10, notification);
         foreground = true;
@@ -327,12 +327,15 @@ public final class TunnelService extends VpnService {
     private void watchNetwork() {
         if (networkCallback != null) return;
         try {
-            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            ConnectivityManager manager = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
             if (manager == null) return;
             networkCallback = new ConnectivityManager.NetworkCallback() {
                 @Override public void onLost(Network network) { networkChanged(); }
             };
-            manager.registerDefaultNetworkCallback(networkCallback);
+            if(Build.VERSION.SDK_INT>=24) manager.registerDefaultNetworkCallback(networkCallback);
+            else manager.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),networkCallback);
         } catch (Exception ignored) { networkCallback = null; }
     }
     private void networkChanged() {
@@ -347,7 +350,7 @@ public final class TunnelService extends VpnService {
     private void unwatchNetwork() {
         if (networkCallback == null) return;
         try {
-            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            ConnectivityManager manager = (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
             if (manager != null) manager.unregisterNetworkCallback(networkCallback);
         } catch (Exception ignored) {}
         networkCallback = null;

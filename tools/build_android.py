@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Dependency-free Android build with the official SDK and JDK 17.
 
-Produces a DEBUG-SIGNED pilot, not a store release. Requires the pinned native Xray AAR.
+Builds Android 5+ APKs. Uses the owner signing key when supplied; otherwise a debug key.
+Requires the pinned native Xray AAR rebuilt for API 21.
 """
 import argparse
 import os
@@ -22,7 +23,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sdk', default=os.environ.get('ANDROID_HOME', ''))
     parser.add_argument('--ecj', default=os.environ.get('ECJ_JAR', ''))
-    parser.add_argument('--abi', choices=['universal', 'arm64-v8a', 'armeabi-v7a'], default='universal')
+    parser.add_argument('--abi', choices=['universal', 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'], default='universal')
     parser.add_argument('--keystore', default='')
     parser.add_argument('--key-alias', default='salvation')
     parser.add_argument('--storepass-env', default='SALVATION_SIGNING_PASSWORD')
@@ -50,8 +51,8 @@ def main():
     manifest.getroot().set('package', 'za.co.salvationmahumane.vpn')
     manifest.write(build / 'AndroidManifest.xml', encoding='utf-8', xml_declaration=True)
     run(tools / 'aapt2', 'link', '-o', build / 'base.apk', '--manifest', build / 'AndroidManifest.xml',
-        '-I', android, '--java', build / 'gen', '--custom-package', 'za.co.topprivateplug', '--min-sdk-version', '26', '--target-sdk-version', '35',
-        '-A', source / 'assets', '--version-code', '101', '--version-name', '1.0.1', *([] if args.keystore else ['--debug-mode']), build / 'res.zip')
+        '-I', android, '--java', build / 'gen', '--custom-package', 'za.co.topprivateplug', '--min-sdk-version', '21', '--target-sdk-version', '35',
+        '-A', source / 'assets', '--version-code', '102', '--version-name', '1.0.2', *([] if args.keystore else ['--debug-mode']), build / 'res.zip')
     aar = ROOT / 'android' / 'app' / 'libs' / 'libv2ray.aar'
     if not aar.exists():
         raise SystemExit('Build the pinned libv2ray.aar first; see tools/build_xray.sh')
@@ -64,7 +65,7 @@ def main():
     else:
         run('javac', '-encoding', 'UTF-8', '--release', '8', '-classpath', classpath, '-d', build / 'classes', *java)
     classes = sorted((build / 'classes').glob('**/*.class'))
-    run(tools / 'd8', '--min-api', '26', '--lib', android, '--output', build / 'dex', build / 'libv2ray.jar', *classes)
+    run(tools / 'd8', '--min-api', '21', '--lib', android, '--output', build / 'dex', build / 'libv2ray.jar', *classes)
     shutil.copy2(build / 'base.apk', build / 'unsigned.apk')
     with zipfile.ZipFile(build / 'unsigned.apk', 'a', zipfile.ZIP_DEFLATED) as apk:
         for dex in (build / 'dex').glob('*.dex'):
@@ -90,7 +91,7 @@ def main():
         alias = 'androiddebugkey'
         password = 'pass:android'
     suffix = '' if args.abi == 'universal' else '-' + args.abi
-    output = ROOT / ('Salvation-Mahumane-VPN-1.0.1' + suffix + '.apk')
+    output = ROOT / ('Salvation-Mahumane-VPN-1.0.2' + suffix + '.apk')
     run(tools / 'apksigner', 'sign', '--ks', keystore, '--ks-key-alias', alias, '--ks-pass', password,
         '--key-pass', password, '--out', output, build / 'aligned.apk')
     run(tools / 'apksigner', 'verify', '--verbose', output)
