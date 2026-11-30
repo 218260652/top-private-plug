@@ -27,6 +27,8 @@ public final class TunnelService extends VpnService {
     private final AtomicBoolean stopping = new AtomicBoolean(false);
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile XrayEngine xray;
+    private volatile Api activeApi;
+    private final AtomicBoolean releasingLease=new AtomicBoolean(false);
     private final Object xrayLock = new Object();
     private volatile long leaseDeadline;
     private String xrayLease;
@@ -43,12 +45,14 @@ public final class TunnelService extends VpnService {
         reconnectAllowed = false;
         retryPending = false;
         if (retryTask != null) main.removeCallbacks(retryTask);
+        releaseLeaseAsync();
         stopTunnel();
     }
 
     private void beginAttempt() {
         if (!reconnectAllowed || VpnService.prepare(this) != null) { requestStop(); return; }
         running.set(true);
+        releasingLease.set(false);
         retryFailure = proxyFailure = hadLease = false;
         state = retryAttempt == 0 ? "Connecting" : "Reconnecting";
         detail = retryAttempt == 0 ? "Starting VPN service…" : "Reconnecting (attempt " + retryAttempt + "/5)…";
@@ -153,6 +157,7 @@ public final class TunnelService extends VpnService {
             Vault vault=new Vault(this);
             Api api = new Api(vault);
             api.tunnelOnly();
+            activeApi=api;
             try(java.net.ServerSocket reservation=new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
                 controlPort=reservation.getLocalPort();
             }
@@ -207,9 +212,9 @@ public final class TunnelService extends VpnService {
                     : error instanceof Api.HttpError ? CustomerMessage.forStatus(((Api.HttpError)error).status) : CustomerMessage.connection();
             }
         } finally {
-            // Release the server lease while the tunnel can still carry the request,
-            // so the next attempt is not rejected as an overlapping connection.
-            if (xrayLease != null) try { new Api(new Vault(this)).request("/v1/xray/disconnect", new JSONObject().put("lease", xrayLease), true); } catch (Exception ignored) {}
+            // Lease notification must not delay local cancellation or fall back
+            // to a direct account connection after the tunnel route is removed.
+            releaseLeaseAsync();
             stopTunnel();
         }
     }
@@ -292,6 +297,16 @@ public final class TunnelService extends VpnService {
         }
         if (running.get()) throw new RetryPolicy.TransportFailure("The Xray engine stopped unexpectedly.");
     }
+    private void releaseLeaseAsync() {
+        final String lease=xrayLease;
+        final Api current=activeApi;
+        if(lease==null||current==null||!releasingLease.compareAndSet(false,true))return;
+        final Api release=current.leaseReleaseClient();
+        new Thread(()->{
+            try {release.request("/v1/xray/disconnect",new JSONObject().put("lease",lease),true);}
+            catch(Exception ignored){} // An unreachable backend expires the old lease.
+        },"vpn-release-lease").start();
+    }
     private void closeTransport() {
         Api.clearTunnel();
         try { if (tun != null) { tun.close(); tun = null; } } catch (Exception ignored) {}
@@ -304,6 +319,7 @@ public final class TunnelService extends VpnService {
         running.set(false);
         if (!stopping.compareAndSet(false, true)) return;
         state = "Disconnecting";
+        Api current=activeApi;if(current!=null)current.cancel();
         ConnectionReport.stage(ConnectionReport.Stage.CANCEL_OR_CLEANUP);
         if (pinger != null) pinger.interrupt();
         if (worker != null) worker.interrupt();

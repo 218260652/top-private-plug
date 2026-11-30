@@ -9,7 +9,8 @@ class ApiTunnelRouteTests(unittest.TestCase):
         harness=r'''package za.co.topprivateplug;
 import java.net.*;import java.io.*;import javax.net.ssl.*;import java.security.cert.Certificate;
 public class ApiHarness {
- static boolean failRead;static Proxy last;static int calls;static FakeConnection connection;static java.util.List<String> paths=new java.util.ArrayList<>();
+ static boolean failRead,blockRead;static int responseCode=200;static String body="{}";
+ static java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(1),released=new java.util.concurrent.CountDownLatch(1);static Proxy last;static int calls;static FakeConnection connection;static java.util.List<String> paths=new java.util.ArrayList<>();
  static void check(boolean b){if(!b)throw new AssertionError();}
  public static void main(String[] a)throws Exception {
   URL.setURLStreamHandlerFactory(protocol->"https".equals(protocol)?new URLStreamHandler(){
@@ -58,15 +59,36 @@ public class ApiHarness {
   check(paths.get(paths.size()-1).equals("/v1/xray/disconnect"));
   check(!vault.saved); // a failed save cannot report readiness
   vault.failSave=false;paths.clear();
-  api.prepareProfiles(new org.json.JSONArray(new org.json.JSONObject().put("id","legacy").put("engine","other")));
+  responseCode=503;body="<html>temporarily unavailable</html>";
+  try {api.request("/v1/status",null,true);throw new AssertionError();}
+  catch(Api.HttpError expected){check(expected.status==503&&expected.authenticated);}
+  responseCode=200;
+  try {api.request("/v1/status",null,true);throw new AssertionError();}
+  catch(Exception expected){check(expected.getCause() instanceof IOException);}
+  body="{}";
+  Api.throughTunnel(vault.endpoint(),12345);
+  final Api cancellable=new Api(vault);cancellable.tunnelOnly();entered=new java.util.concurrent.CountDownLatch(1);released=new java.util.concurrent.CountDownLatch(1);blockRead=true;
+  Thread worker=new Thread(()->{try{cancellable.request("/v1/status",null,true);throw new AssertionError();}catch(Exception expected){}});
+  worker.start();check(entered.await(2,java.util.concurrent.TimeUnit.SECONDS));check(worker.isAlive());
+  long started=System.nanoTime();cancellable.cancel();check((System.nanoTime()-started)/1000000<250);
+  worker.join(2000);check(!worker.isAlive());blockRead=false;
+  int cancelledCalls=calls;
+  try{cancellable.request("/v1/status",null,true);throw new AssertionError();}catch(Exception expected){}
+  check(calls==cancelledCalls);
+  Api release=cancellable.leaseReleaseClient();Api.clearTunnel();
+  release.request("/v1/xray/disconnect",new org.json.JSONObject(),true);
+  check(last!=null&&connection.getConnectTimeout()==1500&&connection.getReadTimeout()==1500);
+
+  paths.clear();api.prepareProfiles(new org.json.JSONArray(new org.json.JSONObject().put("id","legacy").put("engine","other")));
   check(paths.isEmpty());
  }
  static class FakeConnection extends HttpsURLConnection {
-  boolean disconnected;FakeConnection(URL u){super(u);paths.add(u.getPath());}public void connect(){}public void disconnect(){disconnected=true;}public boolean usingProxy(){return true;}
+  boolean disconnected;FakeConnection(URL u){super(u);paths.add(u.getPath());}public void connect(){}public void disconnect(){disconnected=true;released.countDown();}public boolean usingProxy(){return true;}
   public String getCipherSuite(){return "TLS-fixture";}public Certificate[] getLocalCertificates(){return null;}
   public Certificate[] getServerCertificates(){return null;}
   public OutputStream getOutputStream(){return new ByteArrayOutputStream();}
-  public int getResponseCode(){return 200;}public InputStream getInputStream()throws IOException{if(failRead)throw new SSLException("fixture tunnel interrupted");return new ByteArrayInputStream("{}".getBytes());}
+  public int getResponseCode(){return ApiHarness.responseCode;}public InputStream getErrorStream(){return new ByteArrayInputStream(body.getBytes());}
+  public InputStream getInputStream()throws IOException{if(blockRead){entered.countDown();try{released.await();}catch(InterruptedException e){throw new IOException(e);}throw new SocketException("cancelled");}if(failRead)throw new SSLException("fixture tunnel interrupted");return new ByteArrayInputStream(body.getBytes());}
  }
 }
 class Vault {
@@ -84,7 +106,7 @@ class DeviceKey {static String publicKey(){return "public";}static String sign(S
 '''
         json_stub='''package org.json;public class JSONObject {
  private java.util.Map<String,Object> values=new java.util.HashMap<>();
- public JSONObject(){}public JSONObject(String value){values.put("engine","xray");values.put("status","ok");}public JSONObject put(String k,Object v){values.put(k,v);return this;}
+ public JSONObject(){}public JSONObject(String value){if(value.startsWith("<"))throw new IllegalArgumentException("fixture invalid JSON");values.put("engine","xray");values.put("status","ok");}public JSONObject put(String k,Object v){values.put(k,v);return this;}
  public String optString(String k){return optString(k,"");}public String optString(String k,String d){return values.containsKey(k)?values.get(k).toString():d;}
  public String getString(String k){return optString(k,"value");}public JSONObject getJSONObject(String k){return this;}
  public String toString(){return "{}";}
@@ -94,6 +116,7 @@ class DeviceKey {static String publicKey(){return "public";}static String sign(S
             stub=root/'JSONObject.java';stub.write_text(json_stub)
             array=root/'JSONArray.java';array.write_text('package org.json;public class JSONArray {private JSONObject[] values;public JSONArray(JSONObject... v){values=v;}public int length(){return values.length;}public JSONObject getJSONObject(int i){return values[i];}}')
             subprocess.run(['javac','-d',tmp,str(source),str(stub),str(array),str(JAVA/'Api.java'),str(JAVA/'ConnectionReport.java'),str(JAVA/'ProxyFailure.java'),str(JAVA/'CustomerMessage.java')],check=True,capture_output=True,text=True,timeout=30)
-            subprocess.run(['java','-cp',tmp,'za.co.topprivateplug.ApiHarness'],check=True,capture_output=True,text=True,timeout=10)
+            result=subprocess.run(['java','-cp',tmp,'za.co.topprivateplug.ApiHarness'],capture_output=True,text=True,timeout=10)
+            self.assertEqual(result.returncode,0,result.stderr)
 
 

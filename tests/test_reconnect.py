@@ -23,6 +23,7 @@ public class RecoveryHarness {
  static class Main { Runnable delayed;long delay;void postDelayed(Runnable r,long ms){delayed=r;delay=ms;}void removeCallbacks(Runnable r){if(delayed==r)delayed=null;} }
  static class Vault { RecoveryHarness s;Vault(RecoveryHarness s){this.s=s;}String token(){return s.token;}String endpoint(){return s.endpoint;} }
  void stopForeground(boolean remove){foreground=false;}void stopForeground(int flags){foreground=false;}void stopSelf(){stops++;}void showNotification(String s){}
+ void releaseLeaseAsync(){}
  void stopTunnel(){stops++;}void beginAttempt(){starts++;}
  static void check(boolean b,String s){if(!b)throw new AssertionError(s);}
  public static void main(String[] args)throws Exception {

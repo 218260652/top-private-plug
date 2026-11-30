@@ -13,6 +13,7 @@ class SavedRestartTests(unittest.TestCase):
     def test_saved_connection_is_not_blocked_by_disconnected_refresh(self):
         source='''package za.co.topprivateplug;
 public class StartupHarness {public static void main(String[] args){
+ if(!StartupPolicy.canPressPower(true,"Connected")||!StartupPolicy.canPressPower(true,"Connecting")||StartupPolicy.canPressPower(true,"Disconnected")||StartupPolicy.canPressPower(false,"Disconnecting"))throw new AssertionError("power control busy-state gate");
  for(String state:new String[]{"Disconnected","Connecting","Reconnecting","Disconnecting"})
   if(StartupPolicy.autoRefresh(true,state))throw new AssertionError(state);
  if(!StartupPolicy.autoRefresh(true,"Connected")||StartupPolicy.autoRefresh(false,"Connected"))throw new AssertionError();

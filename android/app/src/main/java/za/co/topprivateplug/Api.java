@@ -27,21 +27,39 @@ final class Api {
     static void clearTunnel() { tunnelRoute=null; }
     private final Vault vault;
     private boolean tunnelRequired;
+    private volatile boolean cancelled;
+    private int timeoutLimit;
+    private ControlRoute fixedRoute;
+    private boolean fixedRouteOnly;
+    private final java.util.Set<HttpsURLConnection> pending=new java.util.HashSet<>();
+    void cancel() {
+        final HttpsURLConnection[] connections;
+        synchronized(pending) {cancelled=true;connections=pending.toArray(new HttpsURLConnection[0]);}
+        if(connections.length>0)new Thread(()->{
+            for(HttpsURLConnection connection:connections)try{connection.disconnect();}catch(Exception ignored){}
+        },"vpn-account-cancel").start();
+    }
+    Api leaseReleaseClient() {
+        Api client=new Api(vault);client.tunnelOnly();client.timeoutLimit=1500;
+        client.fixedRoute=fixedRouteOnly?fixedRoute:tunnelRoute;client.fixedRouteOnly=true;
+        return client;
+    }
     void tunnelOnly() { tunnelRequired=true; }
     Api(Vault vault) { this.vault = vault; }
     JSONObject request(String path, JSONObject data, boolean authenticated) throws Exception {
+        if(cancelled)throw new java.io.InterruptedIOException("Account request cancelled.");
         String endpoint = vault.endpoint();
         if (endpoint.isEmpty()) throw new Exception("Set your service address in Settings first.");
         URL url = new URL(endpoint + path);
         if (!"https".equals(url.getProtocol())) throw new Exception("The service address must use HTTPS.");
-        ControlRoute route=tunnelRoute;
+        ControlRoute route=fixedRouteOnly?fixedRoute:tunnelRoute;
         if(tunnelRequired && route==null) throw new Exception("Connect the saved tunnel before checking your account.");
         if(route!=null && !route.endpoint.equals(endpoint)) throw new Exception("Disconnect before changing the account service.");
         if(route!=null && route.beforeRequest!=null)route.beforeRequest.run();
         HttpsURLConnection connection = (HttpsURLConnection)(route==null?url.openConnection():url.openConnection(route.proxy));
         boolean heartbeat = "/v1/xray/heartbeat".equals(path) || "/v1/xray/disconnect".equals(path);
-        connection.setConnectTimeout(heartbeat ? 5000 : 12000);
-        connection.setReadTimeout(heartbeat ? 10000 : 45000);
+        connection.setConnectTimeout(timeoutLimit>0?timeoutLimit:heartbeat ? 5000 : 12000);
+        connection.setReadTimeout(timeoutLimit>0?timeoutLimit:heartbeat ? 10000 : 45000);
         connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("Accept", "application/json");
         // Android pools by HTTPS origin and explicit Proxy route. Keep a fully
@@ -52,6 +70,10 @@ final class Api {
         ConnectionReport.request(path, 0, route!=null);
         boolean consumed=false;
         try {
+            synchronized(pending) {
+                if(cancelled)throw new java.io.InterruptedIOException("Account request cancelled.");
+                pending.add(connection);
+            }
             if (data != null) {
                 connection.setRequestMethod("POST"); connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
@@ -61,23 +83,24 @@ final class Api {
             int status = connection.getResponseCode();
             ConnectionReport.request(path, status, route!=null);
             InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            if (stream == null) throw new Exception("The service did not return a response.");
+            if(stream==null && (status<200||status>=300))throw new HttpError(status,CustomerMessage.forStatus(status),authenticated);
+            if (stream == null) throw new java.io.IOException("The service did not return a response.");
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (InputStream input = stream) {
                 byte[] buffer = new byte[4096]; int size;
                 while ((size = input.read(buffer)) != -1) { bytes.write(buffer, 0, size); if (bytes.size() > 1024 * 1024) throw new Exception("Service response is too large."); }
             }
             consumed=true;
-            JSONObject result = new JSONObject(bytes.toString("UTF-8"));
             if (status < 200 || status >= 300) throw new HttpError(status, CustomerMessage.forStatus(status), authenticated);
-            return result;
+            try {return new JSONObject(bytes.toString("UTF-8"));}
+            catch(Exception malformed){throw new java.io.IOException("The account service returned an invalid response.");}
         } catch (javax.net.ssl.SSLException error) {
             ConnectionReport.failure(path, error);
             throw new Exception("The account HTTPS connection was interrupted or could not be verified. Open Connection report for the tunnel or certificate error. Your saved access has not been removed.", error);
         } catch (java.io.IOException error) {
             ConnectionReport.failure(path, error);
             throw new Exception("Cannot reach the account service (" + ConnectionReport.category(error) + "). Account verification could not complete. Open Connection report for details. Your saved access has not been removed.", error);
-        } finally { if(!consumed)connection.disconnect(); }
+        } finally { synchronized(pending){pending.remove(connection);}if(!consumed)connection.disconnect(); }
     }
     JSONObject proof(String purpose) throws Exception {
         return proof(purpose, null);
