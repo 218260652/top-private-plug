@@ -179,7 +179,10 @@ editForm.addEventListener('submit', e => {
       changes.profile_ids = profiles;
     }
     if (Number(data.get('days')) > 0) changes.extend_seconds = Number(data.get('days')) * 86400;
-    if (data.has('reset_device')) changes.reset_device = true;
+    if (data.has('reset_device')) {
+      if (!window.confirm('Reset registered devices? This signs out every registered device on a trial account. Each affected device must activate its valid code again. Expiry and used data are preserved.')) return;
+      changes.reset_device = true;
+    }
     if (Object.keys(changes).length) {
       await api('accounts/' + account.id, 'PATCH', changes);
     }

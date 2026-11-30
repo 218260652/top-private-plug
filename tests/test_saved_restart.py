@@ -86,6 +86,10 @@ public class VaultHarness {
   check(reopened.accountSnapshot().getLong("expires")==123456L);check(reopened.catalog().length()==1);
   check(reopened.selection().optString("profile").equals("p1"));check(reopened.bootstrap("p1").getJSONObject("config").optString("server").equals("private profile"));
   check(reopened.bootstrap("p1").optString("lease").isEmpty());
+  reopened.requireReactivation();check(new Vault(context).needsReactivation());
+  String[] recovery=reopened.activationBackup();reopened.token("temporary");check(!reopened.needsReactivation());
+  reopened.restoreActivation(recovery,"temporary",origin);check(reopened.token().equals("token-A")&&reopened.needsReactivation()&&reopened.bootstrap("p1")!=null);
+  reopened.restoreActivation(recovery,"wrong",origin);check(reopened.token().equals("token-A"));
   context.prefs.edit().putString("account_snapshot","broken ciphertext").commit();
   check(reopened.accountSnapshot()==null && reopened.bootstrap("p1")!=null);
   reopened.accountSnapshot(account,"token-A",origin);reopened.token("token-B");

@@ -19,7 +19,7 @@ final class Vault {
     private final Context context;
     Vault(Context context) { this.context=context.getApplicationContext();DeviceKey.initialize(context);prefs = context.getSharedPreferences("tpp", Context.MODE_PRIVATE); }
     String endpoint() { return prefs.getString("endpoint", DEFAULT_SERVICE_ORIGIN); }
-    void endpoint(String value) { synchronized(Vault.class) { prefs.edit().putString("endpoint", value).remove("token").remove("catalog").remove("bootstrap").remove("history").remove("account_snapshot").remove("selection").commit();
+    void endpoint(String value) { synchronized(Vault.class) { prefs.edit().putString("endpoint", value).remove("token").remove("catalog").remove("bootstrap").remove("history").remove("account_snapshot").remove("selection").remove("reauth_scope").commit();
     } }
     private SecretKey legacyKey() throws Exception {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
@@ -70,7 +70,7 @@ final class Vault {
         return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), "UTF-8");
     }
     void token(String value) throws Exception { synchronized(Vault.class) {
-        SharedPreferences.Editor edit=prefs.edit().remove("catalog").remove("bootstrap").remove("history").remove("account_snapshot").remove("selection");
+        SharedPreferences.Editor edit=prefs.edit().remove("catalog").remove("bootstrap").remove("history").remove("account_snapshot").remove("selection").remove("reauth_scope");
         if(value.isEmpty()) edit.remove("token"); else edit.putString("token",encrypt(value));
         if(!edit.commit()) throw new Exception("Could not save access on this phone.");
 
@@ -78,6 +78,21 @@ final class Vault {
     String token() { synchronized(Vault.class) {
         try { return decrypt(prefs.getString("token", "")); } catch(Exception error) { return ""; }
 
+    } }
+    void requireReactivation() throws Exception { synchronized(Vault.class) {
+        if(!token().isEmpty()&&!prefs.edit().putString("reauth_scope",scope()).commit())throw new Exception("Could not save access state.");
+    } }
+    boolean needsReactivation() { synchronized(Vault.class) {
+        try{return !token().isEmpty()&&scope().equals(prefs.getString("reauth_scope",""));}catch(Exception e){return false;}
+    } }
+    private static final String[] ACCESS_KEYS={"token","catalog","bootstrap","history","account_snapshot","selection","reauth_scope"};
+    String[] activationBackup() { synchronized(Vault.class) {
+        String[] values=new String[ACCESS_KEYS.length];for(int i=0;i<values.length;i++)values[i]=prefs.getString(ACCESS_KEYS[i],null);return values;
+    } }
+    void restoreActivation(String[] values,String expectedToken,String expectedOrigin) throws Exception { synchronized(Vault.class) {
+        if(!expectedToken.equals(token())||!expectedOrigin.equals(endpoint()))return;
+        SharedPreferences.Editor edit=prefs.edit();for(int i=0;i<ACCESS_KEYS.length;i++){if(values[i]==null)edit.remove(ACCESS_KEYS[i]);else edit.putString(ACCESS_KEYS[i],values[i]);}
+        if(!edit.commit())throw new Exception("Could not restore saved access. Retry activation.");
     } }
     private String scope() throws Exception {
         byte[] value=java.security.MessageDigest.getInstance("SHA-256").digest((endpoint()+"\n"+token()).getBytes("UTF-8"));

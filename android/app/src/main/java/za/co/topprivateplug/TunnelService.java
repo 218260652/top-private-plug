@@ -110,7 +110,9 @@ public final class TunnelService extends VpnService {
         if (intent == null) { stopSelf(startId); return START_NOT_STICKY; }
         if (stopping.get() || retryPending || (worker != null && worker.isAlive()) || running.get()) return START_NOT_STICKY;
         if (VpnService.prepare(this) != null) { stopSelf(); return START_NOT_STICKY; }
+        if(AccountActivation.isRunning()){stopSelf(startId);return START_NOT_STICKY;}
         Vault vault = new Vault(this);
+        if(vault.needsReactivation()){detail="Saved login rejected. Open the app and tap REACTIVATE.";stopSelf(startId);return START_NOT_STICKY;}
         activeProfile = intent.getStringExtra("profile_id");
         accessToken = vault.token(); accountOrigin = vault.endpoint();
         retryAttempt = 0; reconnectAllowed = true;
@@ -195,6 +197,9 @@ public final class TunnelService extends VpnService {
             ConnectionReport.stage(ConnectionReport.Stage.ENGINE_LOAD_FAILED);
             if (running.get()) detail = "The Xray engine could not load on this phone. Install the complete current APK.";
         } catch (Exception error) {
+            if(error instanceof Api.HttpError && ((Api.HttpError)error).status==401 && ((Api.HttpError)error).authenticated) {
+                try{new Vault(this).requireReactivation();}catch(Exception ignored){}
+            }
             if (running.get()) {
                 // A 409 means the previous lease is still closing on the server.
                 // That is recoverable on mobile networks, unlike an auth failure.
@@ -209,7 +214,7 @@ public final class TunnelService extends VpnService {
                 }
                 ConnectionReport.failure(null, error);
                 detail = leaseConflict ? "The previous session is still closing on the server. Reconnecting automatically."
-                    : error instanceof Api.HttpError ? CustomerMessage.forStatus(((Api.HttpError)error).status) : CustomerMessage.connection();
+                    : error instanceof Api.HttpError && ((Api.HttpError)error).status==401 ? "Saved login rejected. Tap REACTIVATE and enter your valid code once." : error instanceof Api.HttpError ? CustomerMessage.forStatus(((Api.HttpError)error).status) : CustomerMessage.connection();
             }
         } finally {
             // Lease notification must not delay local cancellation or fall back

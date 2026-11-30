@@ -52,7 +52,7 @@ def main():
     manifest.write(build / 'AndroidManifest.xml', encoding='utf-8', xml_declaration=True)
     run(tools / 'aapt2', 'link', '-o', build / 'base.apk', '--manifest', build / 'AndroidManifest.xml',
         '-I', android, '--java', build / 'gen', '--custom-package', 'za.co.topprivateplug', '--min-sdk-version', '21', '--target-sdk-version', '35',
-        '-A', source / 'assets', '--version-code', '104', '--version-name', '1.0.4', *([] if args.keystore else ['--debug-mode']), build / 'res.zip')
+        '-A', source / 'assets', '--version-code', '105', '--version-name', '1.0.5', *([] if args.keystore else ['--debug-mode']), build / 'res.zip')
     aar = ROOT / 'android' / 'app' / 'libs' / 'libv2ray.aar'
     if not aar.exists():
         raise SystemExit('Build the pinned libv2ray.aar first; see tools/build_xray.sh')
@@ -91,7 +91,7 @@ def main():
         alias = 'androiddebugkey'
         password = 'pass:android'
     suffix = '' if args.abi == 'universal' else '-' + args.abi
-    output = ROOT / ('Salvation-Mahumane-VPN-1.0.4' + suffix + '.apk')
+    output = ROOT / ('Salvation-Mahumane-VPN-1.0.5' + suffix + '.apk')
     run(tools / 'apksigner', 'sign', '--ks', keystore, '--ks-key-alias', alias, '--ks-pass', password,
         '--key-pass', password, '--out', output, build / 'aligned.apk')
     run(tools / 'apksigner', 'verify', '--verbose', output)

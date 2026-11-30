@@ -93,7 +93,7 @@ public final class MainActivity extends Activity {
         add(access,text("Expires: "+(account==null?"Check after connecting":expiry(account)),15,TEXT,false),2);add(access,text("Account: "+(account==null?"Saved on this phone":account.optString("label",account.optString("id","—"))),14,MUTED,false),0);
         if(account!=null&&!balanceFresh())add(access,text("Saved details · access is verified after the tunnel starts",11,MUTED,false),7);
         boolean connected="Connected".equals(TunnelService.state),connecting=!connected&&!"Disconnected".equals(TunnelService.state);
-        Button connect=button(connected?"DISCONNECT":connecting?"CANCEL":"CONNECT",true,v->toggle());connect.setTextSize(16);connect.setEnabled(StartupPolicy.canPressPower(busy,TunnelService.state));add(content,connect,10);
+        Button connect=button(connected?"DISCONNECT":connecting?"CANCEL":vault.needsReactivation()?"REACTIVATE":"CONNECT",true,v->toggle());connect.setTextSize(16);connect.setEnabled(StartupPolicy.canPressPower(busy,TunnelService.state));add(content,connect,10);
         TextView state=text("",16,connected?MINT:MUTED,false);state.setTag("connection");state.setGravity(Gravity.CENTER);liveLabels.add(state);add(content,state,23);
         if(!TunnelService.detail.isEmpty()&&!connected)center(content,TunnelService.detail,12,MUTED,10);
         String groupUrl=getString(R.string.whatsapp_group_url);Button group=button(groupUrl.isEmpty()?"WhatsApp support":"Join WhatsApp Group  ↗",false,v->openUrl(groupUrl.isEmpty()?PurchaseRequest.supportUrl(carrier,account==null?null:account.optString("id",null)):groupUrl));group.setTextColor(CYAN);add(content,group,2);center(content,groupUrl.isEmpty()?"Account and connection help":"VPN news and updates",12,TEXT,0);
@@ -109,7 +109,7 @@ public final class MainActivity extends Activity {
         if(!lastError.isEmpty())center(c,"Could not finish activation. Your code is retained; tap ACTIVATE to try again.",14,CYAN,0);
         center(content,"Cell C: first activation needs mobile data or Wi-Fi. After activation, your saved Cell C plan reconnects until expiry.",13,CYAN,15);
     }
-    void activateCode(String code){runNetwork(()->{JSONObject a=api.activate(code);JSONObject p=api.request("/v1/profiles",null,true);vault.catalog(p.getJSONArray("profiles"));api.prepareProfiles(p.getJSONArray("profiles"));handler.post(()->{lastError="";account=a;accountSyncedAt=SystemClock.elapsedRealtime();profiles=p.optJSONArray("profiles");chooseCarrier();tab="Home";render();activationSuccess();});});}
+    void activateCode(String code){runNetwork(()->{JSONObject recovered=AccountActivation.activate(getApplicationContext(),vault,code,selectedProfile);JSONObject a=recovered.getJSONObject("account");JSONObject p=new JSONObject().put("profiles",recovered.getJSONArray("profiles"));handler.post(()->{lastError="";account=a;accountSyncedAt=SystemClock.elapsedRealtime();profiles=p.optJSONArray("profiles");chooseCarrier();tab="Home";render();activationSuccess();});});}
     void activationSuccess(){
         if(isFinishing()||isDestroyed())return;
         // Framework dialog buttons do not inherit the Activity's network-busy flag.
@@ -216,9 +216,9 @@ public final class MainActivity extends Activity {
     void toggle() {
         if("Disconnecting".equals(TunnelService.state)){message("The tunnel is closing. Please wait before reconnecting.");return;}
         if(!"Disconnected".equals(TunnelService.state)){startService(new Intent(this,TunnelService.class).setAction("STOP"));handler.postDelayed(this::render,300);return;}
-        if(busy||savingProfiles)return;
+        if(busy||savingProfiles||AccountActivation.isRunning())return;
         if(StartupPolicy.blocksConnect(false,refreshing,hasSavedProfile())){message("Wait for connection settings to finish saving, then connect.");return;}
-        if(accessState()==AccessState.State.ACTIVATION_REQUIRED){codeDialog(false);return;}
+        if(vault.needsReactivation()||accessState()==AccessState.State.ACTIVATION_REQUIRED){codeDialog(false);return;}
         if(!hasSavedProfile()){
             message("No saved connection settings for "+carrier+". Use Wi-Fi once and choose Refresh connection settings. After saving, Connect starts your tunnel before account checks.");return;
         }
@@ -233,7 +233,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) { super.onActivityResult(request,result,data);if(request==77&&result==RESULT_OK)startTunnel(); }
     void startTunnel() {
-        if(StartupPolicy.blocksConnect(busy||savingProfiles,refreshing,hasSavedProfile())){message("Wait for connection settings to finish saving, then connect.");return;}
+        if(AccountActivation.isRunning()||StartupPolicy.blocksConnect(busy||savingProfiles,refreshing,hasSavedProfile())){message("Wait for connection settings to finish saving, then connect.");return;}
         try{vault.selection(selectedProfile,carrier);}catch(Exception error){message("Could not save the selected connection. Please retry.");return;}
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},78);
         Intent service=new Intent(this,TunnelService.class).putExtra("profile_id",selectedProfile);
@@ -244,9 +244,10 @@ public final class MainActivity extends Activity {
         if(vault.endpoint().isEmpty()){endpointDialog();return;}
         EditText input=new EditText(this);input.setSingleLine(true);input.setHint("TPP-…");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);input.setPadding(dp(24),dp(16),dp(24),dp(16));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(trial?"Enter trial code":"Enter activation code").setView(input).setPositiveButton("Activate",null).setNegativeButton("Cancel",null).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String code=input.getText().toString().trim();if(code.isEmpty()){input.setError("Enter your code");return;}dialog.dismiss();runNetwork(()->{JSONObject a=api.activate(code);JSONObject p=api.request("/v1/profiles",null,true);vault.catalog(p.getJSONArray("profiles"));api.prepareProfiles(p.getJSONArray("profiles"));handler.post(()->{lastError="";account=a;accountSyncedAt=SystemClock.elapsedRealtime();profiles=p.optJSONArray("profiles");chooseCarrier();tab="Home";render();activationSuccess();});});}));dialog.show();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String code=input.getText().toString().trim();if(code.isEmpty()){input.setError("Enter your code");return;}dialog.dismiss();runNetwork(()->{JSONObject recovered=AccountActivation.activate(getApplicationContext(),vault,code,selectedProfile);JSONObject a=recovered.getJSONObject("account");JSONObject p=new JSONObject().put("profiles",recovered.getJSONArray("profiles"));handler.post(()->{lastError="";account=a;accountSyncedAt=SystemClock.elapsedRealtime();profiles=p.optJSONArray("profiles");chooseCarrier();tab="Home";render();activationSuccess();});});}));dialog.show();
     }
     void endpointDialog() {
+        if(busy||refreshing||AccountActivation.isRunning()){message("Wait for the current account operation to finish.");return;}
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(vault.endpoint());input.setHint("https://admin.your-domain.co.za");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);input.setPadding(dp(24),dp(16),dp(24),dp(16));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Service address").setMessage("Use the HTTPS address supplied by your VPN admin. Changing it clears your local access login.").setView(input).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{String value=input.getText().toString().trim().replaceAll("/+$","");URI uri=new URI(value);if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||(!uri.getPath().isEmpty()&&!uri.getPath().equals("/")))throw new Exception();stopService(new Intent(this,TunnelService.class));vault.endpoint(value);account=null;profiles=new JSONArray();dialog.dismiss();render();}catch(Exception error){input.setError("Enter an HTTPS origin without a path, username or query.");}}));dialog.show();
@@ -264,9 +265,8 @@ public final class MainActivity extends Activity {
                 handler.post(()->{
                     if(!requestToken.equals(vault.token())||!requestEndpoint.equals(vault.endpoint()))return;
                     if(error instanceof Api.HttpError && ((Api.HttpError)error).status==401 && ((Api.HttpError)error).authenticated && !requestToken.isEmpty()) {
-                        try { vault.token(""); } catch(Exception ignored) {}
-                        account=null;profiles=new JSONArray();points=new JSONArray();
-                        lastError="Your access is no longer valid. Ask your admin for an active code, then activate it here.";
+                        try { vault.requireReactivation(); } catch(Exception ignored) {}
+                        lastError="This saved login was rejected. Tap REACTIVATE and enter your valid code once. Saved connection settings are retained.";
                         stopService(new Intent(this,TunnelService.class));
                     } else if(quiet){lastError=!savingProfiles&&!"Connected".equals(TunnelService.state)&&hasSavedProfile()?"":balanceFresh()?"Connection settings could not refresh. Try again shortly.":CustomerMessage.balance();}
                     else {lastError=error instanceof Api.HttpError?CustomerMessage.forStatus(((Api.HttpError)error).status):CustomerMessage.connection();message(lastError);}
