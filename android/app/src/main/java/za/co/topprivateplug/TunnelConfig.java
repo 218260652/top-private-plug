@@ -34,6 +34,18 @@ final class TunnelConfig {
         config.put("routing",new JSONObject().put("domainStrategy","AsIs").put("rules",rules));
         return config;
     }
+    static JSONObject sharing(JSONObject config,int port) throws Exception {
+        config.getJSONArray("inbounds").put(new JSONObject().put("tag","sharing-in").put("listen","127.0.0.1")
+            .put("port",port).put("protocol","socks").put("settings",new JSONObject().put("auth","noauth").put("udp",false)));
+        JSONArray rules=new JSONArray();
+        rules.put(new JSONObject().put("type","field").put("inboundTag",new JSONArray().put("sharing-in"))
+            .put("ip",new JSONArray().put("0.0.0.0/8").put("10.0.0.0/8").put("100.64.0.0/10").put("127.0.0.0/8").put("169.254.0.0/16").put("172.16.0.0/12").put("192.168.0.0/16").put("224.0.0.0/4").put("240.0.0.0/4").put("::/0"))
+            .put("outboundTag","block"));
+        rules.put(new JSONObject().put("type","field").put("inboundTag",new JSONArray().put("sharing-in"))
+            .put("network","tcp,udp").put("outboundTag",outboundTag(config)));
+        JSONArray old=config.getJSONObject("routing").getJSONArray("rules");for(int i=0;i<old.length();i++)rules.put(old.get(i));
+        config.getJSONObject("routing").put("rules",rules).put("domainStrategy","IPOnDemand");return config;
+    }
     /** The imported outbound keeps the historical "trojan" tag even for VLESS. */
     private static String outboundTag(JSONObject config) {
         JSONArray outbounds=config.optJSONArray("outbounds");

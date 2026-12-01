@@ -10,7 +10,7 @@ class ExternalSchemaTests(unittest.TestCase):
             hosted.main()
             store.assert_called_once_with('postgresql://example/db',initialize=False)
             queries=store.return_value.db.return_value.__enter__.return_value.execute.call_args_list
-            self.assertEqual(len(queries),10)
+            self.assertEqual(len(queries),11)
             self.assertTrue(all(c.args[0].startswith('SELECT 1 FROM ') for c in queries))
             regression.assert_not_called()
             store.return_value.close.assert_called_once()

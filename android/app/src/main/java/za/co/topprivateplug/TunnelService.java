@@ -32,7 +32,22 @@ public final class TunnelService extends VpnService {
     private final Object xrayLock = new Object();
     private volatile long leaseDeadline;
     private String xrayLease;
-    private int controlPort;
+    private int controlPort,sharingPort;
+    private volatile SharingProxy sharing;
+    static volatile String sharingStatus="Sharing is off.",sharingPassword="";
+    static volatile int sharingConnections;
+    private static volatile TunnelService instance;
+    static void sharing(boolean enable,String address,int prefix) throws Exception {
+        TunnelService service=instance;if(service==null)throw new Exception("Connect the VPN first.");service.setSharing(enable,address,prefix);
+    }
+    private synchronized void setSharing(boolean enable,String address,int prefix) throws Exception {
+        if(sharing!=null){sharing.close();sharing=null;}sharingStatus="Sharing is off.";sharingPassword="";sharingConnections=0;
+        if(!enable)return;
+        if(!running.get()||!"Connected".equals(state)||android.os.SystemClock.elapsedRealtime()>=leaseDeadline)throw new Exception("Connect and authorise the VPN first.");
+        byte[] secret=new byte[18];new java.security.SecureRandom().nextBytes(secret);String password=UpdateController.hex(secret);
+        sharing=new SharingProxy(address,prefix,sharingPort,password,()->running.get()&&"Connected".equals(state)&&android.os.SystemClock.elapsedRealtime()<leaseDeadline);
+        sharingPassword=password;sharingStatus="HTTPS proxy: "+address+":"+sharing.port()+"\nUsername: salvation";
+    }
     private volatile String phase = "Starting VPN service";
     private volatile boolean reconnectAllowed, retryFailure, proxyFailure, retryPending, hadLease;
     private int retryAttempt;
@@ -113,6 +128,7 @@ public final class TunnelService extends VpnService {
         if(AccountActivation.isRunning()){stopSelf(startId);return START_NOT_STICKY;}
         Vault vault = new Vault(this);
         if(vault.needsReactivation()){detail="Saved login rejected. Open the app and tap REACTIVATE.";stopSelf(startId);return START_NOT_STICKY;}
+        instance=this;
         activeProfile = intent.getStringExtra("profile_id");
         accessToken = vault.token(); accountOrigin = vault.endpoint();
         retryAttempt = 0; reconnectAllowed = true;
@@ -201,6 +217,7 @@ public final class TunnelService extends VpnService {
                 try{new Vault(this).requireReactivation();}catch(Exception ignored){}
             }
             if (running.get()) {
+                try{JSONObject health=new JSONObject(getSharedPreferences("appearance",MODE_PRIVATE).getString("server_health","{}"));JSONObject savedProfile=new Vault(this).bootstrap(profileId);health.put(profileId,new JSONObject().put("version",savedProfile==null?-1:savedProfile.getJSONObject("profile").optInt("version")).put("ok",false).put("at",System.currentTimeMillis()));getSharedPreferences("appearance",MODE_PRIVATE).edit().putString("server_health",health.toString()).apply();}catch(Exception ignored){}
                 // A 409 means the previous lease is still closing on the server.
                 // That is recoverable on mobile networks, unlike an auth failure.
                 boolean leaseConflict = error instanceof Api.HttpError && ((Api.HttpError)error).status == 409;
@@ -244,7 +261,9 @@ public final class TunnelService extends VpnService {
             tun = builder.establish();
             if (tun == null) throw new Exception("Android could not create the VPN interface.");
             engine = new XrayEngine(getFilesDir()); xray = engine;
+            try(java.net.ServerSocket reservation=new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))){sharingPort=reservation.getLocalPort();}
             JSONObject config = TunnelConfig.control(result.getJSONObject("config"),new Vault(this).endpoint(),controlPort,false);
+            config=TunnelConfig.sharing(config,sharingPort);
             // Android owns the TUN. Avoid desktop name discovery (net.Interfaces).
             config.getJSONArray("inbounds").getJSONObject(0).getJSONObject("settings").put("name", "tpp0");
             progress("Starting Xray with the imported VLESS or Trojan profile");
@@ -266,6 +285,9 @@ public final class TunnelService extends VpnService {
             if (!running.get()) return;
             connectedAt=android.os.SystemClock.elapsedRealtime();
             connectedAtMs=connectedAt;
+            JSONObject health=new JSONObject(getSharedPreferences("appearance",MODE_PRIVATE).getString("server_health","{}"));
+            health.put(activeProfile,new JSONObject().put("version",profile.optInt("version")).put("ok",true).put("latency",latency).put("at",System.currentTimeMillis()));
+            getSharedPreferences("appearance",MODE_PRIVATE).edit().putString("server_health",health.toString()).apply();
             state = "Connected";
             ConnectionReport.stage(ConnectionReport.Stage.CONNECTED);
             detail = profile.optBoolean("insecure_tls") ? "Test profile: server certificate verification is disabled." : "Your connection is active.";
@@ -277,6 +299,7 @@ public final class TunnelService extends VpnService {
             synchronized (xrayLock) {
                 if (!running.get()) break;
                 totals.add(engine.traffic(), "trojan");
+                sharingConnections=sharing==null?0:sharing.connections();
                 uploaded = totals.up; downloaded = totals.down;
             }
             if (android.os.SystemClock.elapsedRealtime() < nextHeartbeat) {
@@ -322,6 +345,7 @@ public final class TunnelService extends VpnService {
     }
     private synchronized void stopTunnel() {
         running.set(false);
+        try{setSharing(false,"",24);}catch(Exception ignored){}
         if (!stopping.compareAndSet(false, true)) return;
         state = "Disconnecting";
         Api current=activeApi;if(current!=null)current.cancel();
@@ -378,7 +402,7 @@ public final class TunnelService extends VpnService {
         networkCallback = null;
     }
     @Override public void onRevoke() { requestStop(); }
-    @Override public void onDestroy() { unwatchNetwork(); requestStop(); super.onDestroy(); }
+    @Override public void onDestroy() { unwatchNetwork(); requestStop(); if(instance==this)instance=null; super.onDestroy(); }
 }
 
 

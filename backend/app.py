@@ -155,6 +155,10 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
         exported = xray.export_profile(store, request.match_info['id'], notifier=profile_notifier)
         return web.json_response(exported, headers={'Content-Disposition': 'attachment; filename="xray-profile.json"'})
 
+    async def server_location(request):
+        from .server_locations import save
+        return web.json_response(save(store, request.match_info["id"], await body(request)))
+
     async def xray_toggle(request):
         return web.json_response(xray.toggle(store, request.match_info['id'], await body(request)))
 
@@ -245,6 +249,7 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
     app.router.add_post('/admin/api/xray-profiles/import-with-access', import_with_access)
     app.router.add_post('/admin/api/xray-profiles/{id}/export', xray_export)
     app.router.add_patch('/admin/api/xray-profiles/{id}', xray_toggle)
+    app.router.add_put('/admin/api/xray-profiles/{id}/location', server_location)
     app.router.add_put('/admin/api/xray-profiles/{id}', xray_import)
     app.router.add_post('/v1/xray/disconnect', xray_disconnect)
     app.router.add_post('/v1/xray/heartbeat', xray_heartbeat)

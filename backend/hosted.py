@@ -55,7 +55,7 @@ def main():
             with runtime.db() as db:
                 for table in ('admins', 'accounts', 'profiles', 'xray_profiles',
                               'tokens', 'trial_devices', 'trial_tokens',
-                              'trial_xray_sessions', 'usage', 'audit'):
+                              'trial_xray_sessions', 'usage', 'audit', 'server_locations'):
                     db.execute('SELECT 1 FROM ' + table + ' LIMIT 1').fetchone()
         finally:
             runtime.close()

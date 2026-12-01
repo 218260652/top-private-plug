@@ -194,7 +194,8 @@ def metadata(db, profiles):
         profile['engine'] = 'xray' if profile['id'] in imports else 'tpp'
         profile['insecure_tls'] = bool(imports.get(profile['id'], 0))
         profile['enforcement'] = 'app-reported' if profile['engine'] == 'xray' else 'gateway'
-    return profiles
+    from .server_locations import metadata as locations
+    return locations(db, profiles)
 
 
 def save(store, data, profile_id=None, notifier=None):
@@ -218,6 +219,7 @@ def save(store, data, profile_id=None, notifier=None):
             db.execute('UPDATE profiles SET name=?,carrier=?,server=?,port=?,sni=?,enabled=?,version=version+1 WHERE id=?',
                 (name.strip(), carrier, address, server_port, sni, int(data.get('enabled', True)), profile_id))
             db.execute('UPDATE xray_profiles SET config=?,insecure=? WHERE profile=?', (json.dumps(config), int(insecure), profile_id))
+            db.execute('DELETE FROM server_locations WHERE profile=?', (profile_id,))
         else:
             profile_id = str(uuid.uuid4())
             db.execute('INSERT INTO profiles(id,name,carrier,server,port,sni,tls_min,enabled) VALUES(?,?,?,?,?,?,?,?)',

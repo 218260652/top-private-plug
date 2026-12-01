@@ -119,7 +119,7 @@ function render() {
   }
   $('recent-accounts').innerHTML=accounts.slice(0,5).map(a=>`<div class="recent-row"><div><strong>${escape(a.label)}</strong><p>${a.kind==='trial'?'Trial':'Paid'} · ${escape(a.carrier||'Unassigned')} · ${registered(a)} registered</p></div><span class="recent-data">${bytes(a.used)}</span><span class="tag ${connected(a)?'live-tag':''}">${connected(a)?connected(a)+' live':'Offline'}</span></div>`).join('')||'<div class="empty-state"><strong>Your accounts will appear here</strong><p>Import a profile and create your first activation code.</p></div>';
   renderAccounts();
-  $('profile-list').innerHTML = state.profiles.filter(p=>p.engine==='xray').map(p=>`<div class="profile-row"><div class="row-top"><strong>${escape(p.name)}</strong><span class="tag">${escape(p.carrier)} · v${number(p.version)}</span></div><p>${p.enabled?'Enabled':'Disabled'} · Imported connection</p><p>${p.insecure_tls?'Unverified TLS — test only':'TLS certificate checks enabled'} · App-reported usage</p><div class="row-actions"><button data-edit-profile="${escape(p.id)}">Replace import</button><button data-toggle-xray="${escape(p.id)}">${p.enabled?'Disable':'Enable'}</button></div></div>`).join('') || '<div class="empty-state"><strong>No imported profiles yet</strong><p>Add an unlocked JSON profile to get started.</p></div>';
+  $('profile-list').innerHTML = state.profiles.filter(p=>p.engine==='xray').map(p=>`<div class="profile-row"><div class="row-top"><strong>${escape(p.name)}</strong><span class="tag">${escape(p.carrier)} · v${number(p.version)}</span></div><p>${escape(p.location?.display_name||p.name)} · ${p.location?.verified?escape(p.location.country)+" · checked "+escape(p.location.verified_at):p.location?.conflict?"Conflicting evidence":"Location unverified"}</p><p>${p.enabled?'Enabled':'Disabled'} · Imported connection</p><p>${p.insecure_tls?'Unverified TLS — test only':'TLS certificate checks enabled'} · App-reported usage</p><div class="row-actions"><button data-location="${escape(p.id)}">Server location</button><button data-edit-profile="${escape(p.id)}">Replace import</button><button data-toggle-xray="${escape(p.id)}">${p.enabled?'Disable':'Enable'}</button></div></div>`).join('') || '<div class="empty-state"><strong>No imported profiles yet</strong><p>Add an unlocked JSON profile to get started.</p></div>';
   $('audit-list').innerHTML = state.audit.map(a=>`<div class="audit-row"><strong>${escape(a.action.replaceAll('_',' '))}</strong><p class="muted">${escape(date(a.at))} · ${escape(a.subject.slice(0,8))} ${escape(a.detail)}</p></div>`).join('') || '<div class="empty-state"><strong>No events yet</strong><p>Account and profile changes will appear here.</p></div>';
 }
 function renderAccounts() {
@@ -204,6 +204,7 @@ $('logout').onclick=signOut;$('logout-mobile').onclick=signOut;
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{
  if(b.dataset.view)view(b.dataset.view);
  if(b.dataset.kind){kindFilter=b.dataset.kind;renderAccounts();}
+ if(b.dataset.location){editLocation(state.profiles.find(p=>p.id===b.dataset.location));return;}
  if(b.dataset.editProfile){const p=state.profiles.find(p=>p.id===b.dataset.editProfile),f=$('xray-form');f.reset();f.elements.id.value=p.id;f.elements.name.value=p.name;setImportMode(p);f.elements.carrier.value=p.carrier;f.elements.enabled.checked=!!p.enabled;f.elements.allow_insecure.checked=!!p.insecure_tls;notice('Paste the complete JSON again to replace this imported profile. Stored passwords are not returned to the browser.');f.scrollIntoView({behavior:'smooth'});}
  if(b.dataset.toggleXray){const p=state.profiles.find(p=>p.id===b.dataset.toggleXray);await api('xray-profiles/'+p.id,'PATCH',{enabled:!p.enabled});await refresh();}
  if(b.dataset.editAccount){
@@ -348,3 +349,17 @@ $('xray-form').addEventListener('submit', e => {
 });
 $('xray-reset').onclick = () => {resetImport();durationUnit.onchange();};
 setImportMode();
+
+function editLocation(p){
+ const dialog=document.createElement('dialog'),form=document.createElement('form');form.method='dialog';
+ const title=document.createElement('h2');title.textContent='Server location and verification';form.append(title);
+ const note=document.createElement('p');note.textContent='Verify the public exit through the actual tunnel. Record two independent location sources and provider information. Country is separate from carrier. Existing account profile assignments are managed under Access accounts.';form.append(note);
+ const fields={display_name:'Server display name',country:'ISO country code (ZA for South Africa)',verified_at:'Verification date (YYYY-MM-DD)',exit_ip:'Public tunnel exit IP',evidence:'JSON evidence: source_1, source_2, provider, result'};
+ for(const [key,label] of Object.entries(fields)){const l=document.createElement('label');l.textContent=label;const input=document.createElement(key==='evidence'?'textarea':'input');input.name=key;input.value=p.location?.[key]||(key==='display_name'?p.name:'');l.append(input);form.append(l);}
+ const l=document.createElement('label'),conflict=document.createElement('input');conflict.type='checkbox';conflict.name='conflict';conflict.checked=!!p.location?.conflict;l.append(conflict,document.createTextNode(' Sources conflict — do not advertise a verified country'));form.append(l);
+ const error=document.createElement('p');error.setAttribute('role','alert');form.append(error);
+ const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();form.append(cancel);
+ const save=document.createElement('button');save.type='submit';save.textContent='Save location';form.append(save);
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const body={};for(const key of Object.keys(fields))body[key]=form.elements[key].value.trim();body.conflict=conflict.checked;await api('xray-profiles/'+p.id+'/location','PUT',body);dialog.close();await refresh();}catch(e){error.textContent=e.message;save.disabled=false;}};
+ dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+}

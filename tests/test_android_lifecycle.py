@@ -45,6 +45,7 @@ public class ShutdownHarness {
     boolean foreground=true;
     Thread worker,pinger;
     int stopCalls;
+    void setSharing(boolean enable,String address,int prefix){}
     void stopSelf(){stopCalls++;}
     void stopForeground(int flags){}
     void onCleanupComplete(){if(foreground){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;}state="Disconnected";stopSelf();}

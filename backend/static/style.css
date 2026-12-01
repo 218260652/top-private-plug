@@ -14,3 +14,5 @@ label{display:block;font-size:12px;color:#bdcad7;margin-bottom:17px}input,select
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 .mobile-signout{display:none}@media(max-width:620px){.mobile-signout{display:block}}
+
+dialog{max-width:min(38rem,90vw);max-height:85vh;overflow:auto;background:#101010;color:#f5f5f5;border:1px solid #c5a34e;border-radius:1rem;padding:1.4rem}dialog::backdrop{background:#000a}dialog label{display:block;margin:1rem 0}dialog input:not([type=checkbox]),dialog textarea{display:block;width:100%;box-sizing:border-box;margin-top:.4rem}dialog textarea{min-height:8rem}dialog button{margin:.4rem}
