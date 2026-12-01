@@ -26,6 +26,9 @@ public class PremiumHarness {
   if(!UpdatePolicy.manifestFor(new String[]{"armeabi-v7a"}).endsWith("/armeabi-v7a.json"))throw new AssertionError("32-bit update feed");
   if(!UpdatePolicy.manifestFor(new String[]{"x86_64","x86"}).endsWith("/x86_64.json"))throw new AssertionError("Intel update feed");
   UpdatePolicy.validate(16,"0.1.15-pilot",good,hash,43000000);
+  String storage="https://"+UpdatePolicy.STORAGE_HOST+UpdatePolicy.PREFIX+"/downloads/Salvation-Mahumane-VPN-1.0.6-arm64-v8a.apk";UpdatePolicy.validate(106,"1.0.6",storage,hash,18000000);
+  for(String rejected:new String[]{storage.replace("vpn-releases","other-bucket"),storage.replace(UpdatePolicy.STORAGE_HOST,"other.supabase.co"),storage+"?token=x",storage.replace("/downloads/","/downloads/../downloads/"),storage.replace("https:","http:")}){boolean bad=false;try{UpdatePolicy.validate(106,"1.0.6",rejected,hash,18000000);}catch(Exception e){bad=true;}if(!bad)throw new AssertionError(rejected);}
+
   for(String bad:new String[]{good.replace("https:","http:"),good.replace(UpdatePolicy.HOST,"evil.example"),good+"?redirect=evil",good+"#fragment",good.replace("/downloads/","/../downloads/"),good.replace("https://","https://user@"),good.replace(UpdatePolicy.HOST,UpdatePolicy.HOST+":8443")}){
    boolean reject=false;try{UpdatePolicy.validate(16,"next",bad,hash,43000000);}catch(Exception e){reject=true;}if(!reject)throw new AssertionError(bad);
   }

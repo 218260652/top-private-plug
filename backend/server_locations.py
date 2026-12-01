@@ -35,7 +35,13 @@ def save(store, profile_id, data):
         raise Fault('Verify the tunnel exit before assigning a country',422)
     with store.db() as db:
         db.execute('BEGIN IMMEDIATE')
-        if not db.execute('SELECT 1 FROM xray_profiles WHERE profile=?',(profile_id,)).fetchone():raise Fault('Imported profile not found',404)
+        endpoint=db.execute('SELECT p.server,p.port FROM profiles p JOIN xray_profiles x ON x.profile=p.id WHERE p.id=?',(profile_id,)).fetchone()
+        if not endpoint:raise Fault('Imported profile not found',404)
+        if data['verified_at'] and not data['conflict']:
+            if data['display_name'].strip() in ('South Africa 1','South Africa 2') and data['country']!='ZA':raise Fault('South Africa labels require verified ZA exit evidence',422)
+            for previous in db.execute("SELECT l.profile,l.display_name,l.exit_ip,p.server,p.port FROM server_locations l JOIN profiles p ON p.id=l.profile WHERE l.country<>'' AND l.verified_at<>'' AND l.conflict=0"):
+                if previous['profile']!=profile_id and previous['display_name']!=data['display_name'].strip() and ((previous['server'],previous['port'])==(endpoint['server'],endpoint['port']) or previous['exit_ip']==data['exit_ip']):
+                    raise Fault('This endpoint or exit IP already has a server name. Do not duplicate it under another location label.',422)
         # Evidence is invalidated when the endpoint is replaced (see xray.save).
         values=[data[k].strip() if isinstance(data[k],str) else int(data[k]) for k in fields]
         db.execute('INSERT INTO server_locations(profile,display_name,country,verified_at,exit_ip,evidence,conflict) VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile) DO UPDATE SET display_name=excluded.display_name,country=excluded.country,verified_at=excluded.verified_at,exit_ip=excluded.exit_ip,evidence=excluded.evidence,conflict=excluded.conflict',(profile_id,*values))

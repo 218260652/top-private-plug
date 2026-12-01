@@ -31,17 +31,17 @@ jobs:
           cache-dependency-path: requirements.lock
       - name: Install backend dependencies
         run: python -m pip install -r requirements.lock
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Test backend and TLS gateway
         run: python -m unittest discover -s tests -v
       - name: Check dashboard JavaScript and network script
         run: |
           node --check backend/static/admin.js
           bash -n deploy/configure-network.sh
-      - name: Set up Java
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '17'
       - name: Verify Android cancellation with blocked native startup and shutdown
         run: python -m unittest tests.test_android_lifecycle tests.test_android_access tests.test_connection_report tests.test_control_policy tests.test_api_tunnel_route tests.test_premium_policy tests.test_reconnect tests.test_traffic_totals -v
       - name: Preserve pilot signing identity
@@ -117,10 +117,10 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           tag="salvation-0.2.14-${SOURCE_SHA:0:7}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          zip -j Salvation-Mahumane-VPN-1.0.5.zip Salvation-Mahumane-VPN-1.0.5.apk
-          sha256sum Salvation-Mahumane-VPN-*.apk Salvation-Mahumane-VPN-*.zip Salvation-Mahumane-VPN-rebuild-source.tar.gz Salvation-Mahumane-VPN-1.0.5-ui-screenshots.zip > SHA256SUMS
+          zip -j Salvation-Mahumane-VPN-1.0.6.zip Salvation-Mahumane-VPN-1.0.6.apk
+          sha256sum Salvation-Mahumane-VPN-*.apk Salvation-Mahumane-VPN-*.zip Salvation-Mahumane-VPN-rebuild-source.tar.gz Salvation-Mahumane-VPN-1.0.6-ui-screenshots.zip > SHA256SUMS
           gh release create "$tag" --target "$SOURCE_SHA" --title "Salvation Mahumane VPN 0.2.14" --notes "Salvation Mahumane VPN black-and-gold activation and home interfaces with live account and traffic values. Separate Android package installs alongside Top Private Plug. Existing activation-code backend and paid/trial device limits retained. WhatsApp group destination and branded update service remain to be configured. Debug-signed pilot; physical-device connectivity verification required."
-          gh release upload "$tag" Salvation-Mahumane-VPN-*.apk Salvation-Mahumane-VPN-*.zip Salvation-Mahumane-VPN-rebuild-source.tar.gz Salvation-Mahumane-VPN-1.0.5-ui-screenshots.zip SHA256SUMS
+          gh release upload "$tag" Salvation-Mahumane-VPN-*.apk Salvation-Mahumane-VPN-*.zip Salvation-Mahumane-VPN-rebuild-source.tar.gz Salvation-Mahumane-VPN-1.0.6-ui-screenshots.zip SHA256SUMS
           gh release view "$tag" --json url --jq .url
       - name: Save pilot APK
         if: always()
@@ -131,7 +131,7 @@ jobs:
           path: |
             Salvation-Mahumane-VPN-*.apk
             Salvation-Mahumane-VPN-rebuild-source.tar.gz
-            Salvation-Mahumane-VPN-1.0.5-ui-screenshots.zip
+            Salvation-Mahumane-VPN-1.0.6-ui-screenshots.zip
             ui-screenshots/*.png
           if-no-files-found: error
           retention-days: 1

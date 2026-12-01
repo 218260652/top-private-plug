@@ -1,3 +1,9 @@
+# Salvation Mahumane VPN — current customer release 1.0.6
+
+See [release notes and verification limits](docs/RELEASE-1.0.6.md). Current customer APKs use the owner's release key; CI still produces a debug pilot and does not publish customer releases. Install customer updates over the existing app without uninstalling.
+
+Connection starts from encrypted saved profiles through a backend-only control tunnel; browsing opens after account authorisation. Country metadata and measured server selection never replace carrier/account assignment checks. Country exits remain unverified until real tunneled evidence is recorded.
+
 # Top private Plug — 0.1.5 pilot
 
 Android VPN client and hosted account admin using imported Trojan/TCP/TLS Xray JSON only. Manual server/custom-SNI profile creation and the TPP connection path have been removed from the active admin/API and Android app.
