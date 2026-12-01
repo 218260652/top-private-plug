@@ -1,6 +1,6 @@
-# Salvation Mahumane VPN — current customer release 1.0.6
+# Salvation Mahumane VPN — current customer release 1.0.7
 
-See [release notes and verification limits](docs/RELEASE-1.0.6.md). Current customer APKs use the owner's release key; CI still produces a debug pilot and does not publish customer releases. Install customer updates over the existing app without uninstalling.
+See [release notes and verification limits](docs/RELEASE-1.0.7.md). Current customer APKs use the owner's release key; CI still produces a debug pilot and does not publish customer releases. Install customer updates over the existing app without uninstalling.
 
 Connection starts from encrypted saved profiles through a backend-only control tunnel; browsing opens after account authorisation. Country metadata and measured server selection never replace carrier/account assignment checks. Country exits remain unverified until real tunneled evidence is recorded.
 

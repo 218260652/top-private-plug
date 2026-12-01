@@ -8,7 +8,6 @@ import android.os.Build;
 import java.net.*;
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import org.json.JSONObject;
@@ -19,7 +18,7 @@ final class UpdateController {
     private JSONObject release;private volatile boolean closed,cancelled,installing;
     private volatile HttpsURLConnection activeConnection;
     private static final java.util.concurrent.Semaphore transfer=new java.util.concurrent.Semaphore(1);
-    void cancel(){cancelled=true;status="Cancelling update download…";disconnectActive();paint();}
+    synchronized void cancel(){if(!downloading)return;cancelled=true;status="Cancelling update download…";disconnectActive();paint();}
     private void disconnectActive(){HttpsURLConnection c=activeConnection;if(c!=null)new Thread(c::disconnect,"vpn-update-cancel").start();}
 
     UpdateController(MainActivity a){this.a=a;try{release=new JSONObject(a.prefs.getString("update_release","{}"));versionName=release.optString("version_name","");}catch(Exception ignored){} }
@@ -40,10 +39,37 @@ final class UpdateController {
         if(available()&&a.prefs.getBoolean("notify_updates",true))notifyUser("updates",41,"New update available",versionName+" · tap to download",true);
     }catch(Exception error){status="Update check unavailable. Try again when your connection is working.";}finally{if(c!=null)c.disconnect();checking=false;paint();}});}
     void validate(JSONObject r)throws Exception{if(!a.getPackageName().equals(r.optString("package_name"))||r.optInt("min_sdk",Integer.MAX_VALUE)>Build.VERSION.SDK_INT)throw new IOException("Incompatible update.");String abi=r.optString("abi");if(!"universal".equals(abi)&&!Arrays.asList(Build.SUPPORTED_ABIS).contains(abi))throw new IOException("Incompatible update architecture.");UpdatePolicy.validate(r.getInt("version_code"),r.getString("version_name"),r.getString("apk_url"),r.getString("sha256"),r.getLong("size"));}
-    void download(){if(!available()||checking||downloading||installing||closed)return;if(ready()){install();return;}if(!transfer.tryAcquire()){status="A previous update operation is closing. Retry shortly.";paint();return;}final JSONObject selected=release;cancelled=false;downloading=true;status="Downloading update…";paint();worker.execute(()->{File partial=new File(a.getFilesDir(),"updates/download.part");HttpsURLConnection c=null;try{
-        validate(selected);partial.getParentFile().mkdirs();c=open(selected.getString("apk_url"));if(c.getResponseCode()!=200)throw new IOException("Download unavailable.");long size=selected.getLong("size");try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(partial)){UpdateFile.copy(in,out,size,selected.getString("sha256"),()->closed||cancelled||Thread.currentThread().isInterrupted(),percent->{status="Downloading update… "+percent+"%";paint();});}
-        verifyApk(partial,selected);if(apk().exists()&&!apk().delete())throw new IOException("Cannot replace staged update.");if(!partial.renameTo(apk()))throw new IOException("Cannot stage update.");release=selected;a.prefs.edit().putString("downloaded_sha",selected.getString("sha256")).apply();status="Update verified. Tap Install downloaded update.";a.handler.post(()->{if(!closed)install();});
-    }catch(Exception error){partial.delete();status=cancelled?"Download cancelled. Tap Update to retry.":"The update could not be downloaded or verified. Please retry. Your installed app is unchanged.";}finally{if(c!=null)c.disconnect();activeConnection=null;downloading=false;transfer.release();paint();}});}
+    void download(){
+        if(!available()||checking||downloading||installing||closed)return;
+        if(ready()){install();return;}
+        if(!transfer.tryAcquire()){status="A previous update operation is closing. Retry shortly.";paint();return;}
+        final JSONObject selected=release;cancelled=false;downloading=true;status="Downloading update…";paint();
+        try{worker.execute(()->{
+            File partial=new File(a.getFilesDir(),"updates/download.part");HttpsURLConnection c=null;boolean complete=false;
+            try{
+                if(closed||cancelled)throw new InterruptedIOException();
+                validate(selected);partial.getParentFile().mkdirs();c=open(selected.getString("apk_url"));
+                if(c.getResponseCode()!=200)throw new IOException("Download unavailable.");
+                long size=selected.getLong("size");
+                try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(partial)){
+                    UpdateFile.copy(in,out,size,selected.getString("sha256"),()->closed||cancelled||Thread.currentThread().isInterrupted(),percent->{status="Downloading update… "+percent+"%";paint();});
+                }
+                verifyApk(partial,selected);
+                synchronized(UpdateController.this){
+                    if(closed||cancelled)throw new InterruptedIOException();
+                    if(apk().exists()&&!apk().delete())throw new IOException("Cannot replace staged update.");
+                    if(!partial.renameTo(apk()))throw new IOException("Cannot stage update.");
+                    release=selected;a.prefs.edit().putString("downloaded_sha",selected.getString("sha256")).apply();
+                    status="Update verified. Tap Install downloaded update.";complete=true;
+                }
+            }catch(Exception error){
+                partial.delete();status=cancelled||closed?"Download cancelled. Tap Update to retry.":"The update could not be downloaded or verified. Please retry. Your installed app is unchanged.";
+            }finally{
+                if(c!=null)c.disconnect();activeConnection=null;synchronized(UpdateController.this){downloading=false;if(cancelled||closed)status="Download cancelled. Tap Update to retry.";}transfer.release();paint();
+                if(complete)a.handler.post(()->{if(!closed&&!cancelled)install();});
+            }
+        });}catch(RejectedExecutionException error){downloading=false;transfer.release();}
+    }
     void verifyApk(File file,JSONObject selected)throws Exception{
         PackageManager pm=a.getPackageManager();int flag=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
         PackageInfo archive=pm.getPackageArchiveInfo(file.getAbsolutePath(),flag),current=pm.getPackageInfo(a.getPackageName(),flag);
@@ -54,10 +80,19 @@ final class UpdateController {
         Signature[] expected=Build.VERSION.SDK_INT>=28?current.signingInfo.getApkContentsSigners():current.signatures,actual=Build.VERSION.SDK_INT>=28?archive.signingInfo.getApkContentsSigners():archive.signatures;
         if(expected==null||actual==null||expected.length!=actual.length)throw new Exception("Wrong signing identity.");for(int i=0;i<expected.length;i++)if(!Arrays.equals(expected[i].toByteArray(),actual[i].toByteArray()))throw new Exception("Wrong signing identity.");
     }
-    void install(){if(closed||installing)return;if(!ready()){a.message("Download and verify an available update first.");return;}installing=true;worker.execute(()->{try{
-        JSONObject selected=release;validate(selected);UpdateFile.verify(apk(),selected.getLong("size"),selected.getString("sha256"),()->closed);
-        verifyApk(apk(),selected);a.handler.post(()->{if(!closed)handoff();});
-    }catch(Exception error){a.handler.post(()->{if(!closed)a.message("The downloaded update failed verification. Download it again.");});}finally{installing=false;}});}
+    void install(){
+        if(closed||checking||downloading||installing)return;
+        if(!ready()){a.message("Download and verify an available update first.");return;}
+        cancelled=false;installing=true;
+        try{worker.execute(()->{try{
+            JSONObject selected=release;validate(selected);
+            UpdateFile.verify(apk(),selected.getLong("size"),selected.getString("sha256"),()->closed||cancelled);
+            verifyApk(apk(),selected);
+            a.handler.post(()->{try{if(!closed&&!cancelled)handoff();}finally{installing=false;}});
+        }catch(Exception error){
+            a.handler.post(()->{installing=false;if(!closed&&!cancelled)a.message("The downloaded update failed verification. Download it again.");});
+        }});}catch(RejectedExecutionException error){installing=false;}
+    }
     private void handoff(){try{
         if(Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){a.message("Android needs your permission to install this update. Enable updates from Salvation Mahumane VPN, return here, then tap Install downloaded update.");a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;}
         Uri uri=Uri.parse("content://"+a.getPackageName()+".updates/pilot.apk");Intent i=new Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(uri,"application/vnd.android.package-archive").setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newRawUri("Verified app update",uri));a.startActivity(i);
@@ -65,7 +100,7 @@ final class UpdateController {
     void notifyUser(String channel,int id,String title,String detail,boolean update){try{NotificationManager m=(NotificationManager)a.getSystemService(Context.NOTIFICATION_SERVICE);Intent intent=new Intent(a,MainActivity.class).putExtra("show_updates",update);PendingIntent tap=PendingIntent.getActivity(a,id,intent,AndroidCompat.pendingFlags());m.notify(id,AndroidCompat.notification(a,channel,update?"App updates":"Account alerts",3).setSmallIcon(R.drawable.ic_launcher).setContentTitle(title).setContentText(detail).setContentIntent(tap).setAutoCancel(true).build());}catch(SecurityException ignored){}}
     void accountAlerts(JSONObject account){if(!a.prefs.getBoolean("notify_account",true))return;long remaining=account.optLong("remaining_bytes"),quota=account.optLong("quota"),expiry=account.optLong("expires"),now=account.optLong("server_time",System.currentTimeMillis()/1000);String key=account.optString("id")+":"+expiry;boolean low=quota>0&&remaining<=quota/10,soon=expiry>now&&expiry-now<=86400;String event=low?"low":soon?"expiry":"";if(!event.isEmpty()&&!a.prefs.getString("account_alert","").equals(key+event)){notifyUser("account",42,low?"Your data is running low":"Your access expires soon",low?"Open Plans to request a top-up.":"Open your account to review the expiry.",false);a.prefs.edit().putString("account_alert",key+event).apply();}}
     static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
-    void close(){closed=true;cancelled=true;disconnectActive();worker.shutdownNow();}
+    synchronized void close(){closed=true;cancelled=true;disconnectActive();worker.shutdown();}
 }
 
 

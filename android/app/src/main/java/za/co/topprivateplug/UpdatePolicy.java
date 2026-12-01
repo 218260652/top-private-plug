@@ -3,8 +3,8 @@ import java.net.URI;
 
 /** Executable update sources are pinned to the owner project and release paths. */
 final class UpdatePolicy {
-    static final int VERSION_CODE=106;
-    static final String VERSION_NAME="1.0.6";
+    static final int VERSION_CODE=107;
+    static final String VERSION_NAME="1.0.7";
     static final String HOST="salvation-mahumane-vpn.ramashiaandrew3.chatgpt.site";
     static final String STORAGE_HOST="wfqsmsmozqvwuejpftfh.supabase.co";
     static final String PREFIX="/storage/v1/object/public/vpn-releases";

@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'za.co.topprivateplug'
     compileSdk 35
-    defaultConfig { applicationId 'za.co.salvationmahumane.vpn'; minSdk 21; targetSdk 35; versionCode 106; versionName '1.0.6' }
+    defaultConfig { applicationId 'za.co.salvationmahumane.vpn'; minSdk 21; targetSdk 35; versionCode 107; versionName '1.0.7' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     buildTypes { release { minifyEnabled false } }
 }
