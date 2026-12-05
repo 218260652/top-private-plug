@@ -13,7 +13,7 @@ public class PremiumHarness {
   for(String network:new String[]{"MTN","Telkom","Cell C"})for(int i=0;i<4;i++){
    PlanCatalog.Plan p=PlanCatalog.PLANS[i];if(p.gigabytes!=wanted[i][0]||p.rand!=wanted[i][1]||p.days!=wanted[i][2])throw new AssertionError("Plan mismatch");
    String selection=p.gigabytes+" GB • R"+p.rand+" • "+p.days+" days",url=PurchaseRequest.url(false,selection,network,null),decoded=URLDecoder.decode(url,"UTF-8");
-   if(!url.startsWith("https://wa.me/27703841868?text=")||!decoded.contains(selection)||!decoded.contains("Network: "+network))throw new AssertionError(url);
+   if(!url.startsWith("https://wa.me/27810089597?text=")||!decoded.contains(selection)||!decoded.contains("Network: "+network))throw new AssertionError(url);
   }
   for(String network:new String[]{"MTN","Telkom","Cell C"})if(!URLDecoder.decode(PurchaseRequest.supportUrl(network,null),"UTF-8").contains("Network: "+network))throw new AssertionError("Support network");
   TrafficMeter meter=new TrafficMeter();meter.sample(true,0,0,0);for(int t=1000;t<6000;t+=1000)meter.sample(true,0,0,t);meter.sample(true,6000000,12000000,6000);
