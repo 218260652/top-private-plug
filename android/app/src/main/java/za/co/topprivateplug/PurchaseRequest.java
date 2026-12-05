@@ -4,8 +4,8 @@ import java.net.URLEncoder;
 
 /** Opens a customer-authored request; never confirms payment or sends a message. */
 final class PurchaseRequest {
-    static final String PHONE = "27703841868";
-    static final String DISPLAY_PHONE = "+27 70 384 1868";
+    static final String PHONE = "27810089597";
+    static final String DISPLAY_PHONE = "081 008 9597";
 
     static String message(boolean topUp, String selection, String carrier, String accountId) {
         if (selection == null || selection.length() > 100) throw new IllegalArgumentException("Invalid plan selection");
