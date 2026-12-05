@@ -98,7 +98,26 @@ final class UpdateController {
         Uri uri=Uri.parse("content://"+a.getPackageName()+".updates/pilot.apk");Intent i=new Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(uri,"application/vnd.android.package-archive").setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newRawUri("Verified app update",uri));a.startActivity(i);
     }catch(Exception error){a.message("Android could not open the verified update. Contact WhatsApp support for help.");}}
     void notifyUser(String channel,int id,String title,String detail,boolean update){try{NotificationManager m=(NotificationManager)a.getSystemService(Context.NOTIFICATION_SERVICE);Intent intent=new Intent(a,MainActivity.class).putExtra("show_updates",update);PendingIntent tap=PendingIntent.getActivity(a,id,intent,AndroidCompat.pendingFlags());m.notify(id,AndroidCompat.notification(a,channel,update?"App updates":"Account alerts",3).setSmallIcon(R.drawable.ic_launcher).setContentTitle(title).setContentText(detail).setContentIntent(tap).setAutoCancel(true).build());}catch(SecurityException ignored){}}
-    void accountAlerts(JSONObject account){if(!a.prefs.getBoolean("notify_account",true))return;long remaining=account.optLong("remaining_bytes"),quota=account.optLong("quota"),expiry=account.optLong("expires"),now=account.optLong("server_time",System.currentTimeMillis()/1000);String key=account.optString("id")+":"+expiry;boolean low=quota>0&&remaining<=quota/10,soon=expiry>now&&expiry-now<=86400;String event=low?"low":soon?"expiry":"";if(!event.isEmpty()&&!a.prefs.getString("account_alert","").equals(key+event)){notifyUser("account",42,low?"Your data is running low":"Your access expires soon",low?"Open Plans to request a top-up.":"Open your account to review the expiry.",false);a.prefs.edit().putString("account_alert",key+event).apply();}}
+    void accountAlerts(JSONObject account){
+        if(!a.prefs.getBoolean("notify_account",true))return;
+        String id=account.optString("id","");long quota=account.optLong("quota",0), remaining=account.optLong("remaining_bytes",-1), expiry=account.optLong("expires",0),now=account.optLong("server_time",System.currentTimeMillis()/1000);
+        if(id.isEmpty()||quota<=0||remaining<0)return;
+        String scope=id+":"+quota+":"+expiry;
+        boolean sameScope=scope.equals(a.prefs.getString("usage_alert_scope",""));
+        int previous=sameScope?a.prefs.getInt("usage_alert_mask",0):0;
+        if(!sameScope)a.prefs.edit().putString("usage_alert_scope",scope).putInt("usage_alert_mask",0).remove("usage_alert_message").apply();
+        int pending=UsageThresholds.newlyReached(quota,remaining,previous), newest=0;
+        for(int i=0;i<UsageThresholds.LEVELS.length;i++)if((pending&(1<<i))!=0){
+            newest=UsageThresholds.LEVELS[i];
+            notifyUser("account",50+i,"Data usage: "+newest+"%",newest==100?"Your data allowance is used up.":"You have used "+newest+"% of your data allowance.",false);
+        }
+        if(pending!=0){
+            String notice=newest==100?"You have used 100% of your data allowance.":"You have used "+newest+"% of your data allowance.";
+            a.prefs.edit().putString("usage_alert_scope",scope).putInt("usage_alert_mask",previous|pending).putString("usage_alert_message",notice).apply();
+            if(a.visible&&!a.isFinishing()&&!a.isDestroyed())a.message(notice);
+        }
+        if(expiry>now&&expiry-now<=86400){String key=id+":"+expiry;if(!a.prefs.getString("expiry_alert","").equals(key)){notifyUser("account",42,"Your access expires soon","Open your account to review the expiry.",false);a.prefs.edit().putString("expiry_alert",key).apply();}}
+    }
     static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
     synchronized void close(){closed=true;cancelled=true;disconnectActive();worker.shutdown();}
 }
