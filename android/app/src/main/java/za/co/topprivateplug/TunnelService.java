@@ -315,7 +315,7 @@ public final class TunnelService extends VpnService {
                 nextHeartbeat = android.os.SystemClock.elapsedRealtime() + 5000;
             } catch (Exception error) {
                 if (!running.get()) break;
-                if (!RetryPolicy.transientFailure(error)) throw error;
+                if (!RetryPolicy.transientFailure(error)) { UsageAlertReporter.afterDenied(this, api, error); throw error; }
                 ConnectionReport.stage(ConnectionReport.Stage.HEARTBEAT_RETRY);
                 // Keep an authorized tunnel alive only within its existing lease.
                 try { Thread.sleep(1500); } catch (InterruptedException cancelled) { break; }
