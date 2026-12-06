@@ -29,7 +29,7 @@ public class SharingHarness {
    p=pathlib.Path(tmp)/'SharingHarness.java';p.write_text(harness)
    # This sandbox has no private interface. Adapt only address discovery; the relay,
    # authentication, capacity, socket lifecycle and upstream routing run unchanged.
-   relay=pathlib.Path(tmp)/'SharingProxy.java';relay.write_text((JAVA/'SharingProxy.java').read_text().replace('!ip.isSiteLocalAddress()','!(ip.isSiteLocalAddress()||ip.isLoopbackAddress())'))
+   relay=pathlib.Path(tmp)/'SharingProxy.java';relay.write_text((JAVA/'SharingProxy.java').read_text().replace('!ip.isSiteLocalAddress()','!(ip.isSiteLocalAddress()||ip.isLoopbackAddress())').replace('}catch(Exception ignored){}finally{discard(client);','}catch(Exception ignored){ignored.printStackTrace();}finally{discard(client);'))
    subprocess.run(['javac','-d',tmp,str(relay),str(p)],check=True,capture_output=True,text=True,timeout=30)
    result=subprocess.run(['java','-cp',tmp,'za.co.topprivateplug.SharingHarness'],capture_output=True,text=True,timeout=30)
    self.assertEqual(result.returncode,0,result.stderr)
