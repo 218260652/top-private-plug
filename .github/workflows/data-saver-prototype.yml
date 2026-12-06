@@ -39,10 +39,32 @@ jobs:
           bash tools/build_xray.sh
       - name: Compile prototype APK
         run: python tools/build_android.py --sdk "$ANDROID_HOME"
+      - name: Verify prototype launches on Android emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/data-saver-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64' > /tmp/data-saver-emulator-install.log
+          echo no | avdmanager create avd -n data-saver -k 'system-images;android-35;google_apis;x86_64' --device pixel_6 -p "$ANDROID_AVD_HOME/data-saver.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd data-saver -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics -no-snapshot > /tmp/data-saver-emulator.log 2>&1 &
+          timeout 90 adb wait-for-device || { cat /tmp/data-saver-emulator.log; exit 1; }
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { cat /tmp/data-saver-emulator.log; exit 1; }
+          adb shell input keyevent 82
+          adb install -r Data-Saver-1.0.0.apk
+          adb shell am start -n za.co.datasaver.vpn/za.co.topprivateplug.MainActivity
+          sleep 4
+          adb shell uiautomator dump /sdcard/window.xml > /dev/null
+          adb shell cat /sdcard/window.xml > /tmp/data-saver-window.xml
+          python -c 's=open("/tmp/data-saver-window.xml").read(); assert "DATA SAVER" in s, "Data Saver label missing"; print("Data Saver launch and brand verified")'
+          adb shell screencap -p /sdcard/data-saver.png
+          adb pull /sdcard/data-saver.png data-saver-prototype.png > /dev/null
+          adb emu kill
       - name: Save internal prototype
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: data-saver-internal-prototype
-          path: Data-Saver-1.0.0.apk
+          path: |
+            Data-Saver-1.0.0.apk
+            data-saver-prototype.png
           if-no-files-found: error
           retention-days: 1
