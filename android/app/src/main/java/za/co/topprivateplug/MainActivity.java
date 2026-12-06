@@ -364,8 +364,9 @@ if(carrierProfiles().length()==0&&profiles.length()>0)carrier=profiles.optJSONOb
         }c.restore();}
     final class Backdrop extends Drawable {
         final Paint p=new Paint(3);final Runnable tick=()->invalidateSelf();
-        @Override public void draw(Canvas c){c.drawColor(BG);float w=getBounds().width(),h=getBounds().height();c.save();c.scale(w/400f,h/850f);
-            if(vault.token().isEmpty())drawGlobe(c);else{drawRibbon(c,620,90,0xff5d4514,0xffdbb33e);drawRibbon(c,735,-105,0xff9f7720,0xffecc958);}c.restore();}
+        @Override public void draw(Canvas c){c.drawColor(BG);float w=getBounds().width(),h=getBounds().height();
+            p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(w*.88f,h*.16f,Math.max(w,h)*.7f,new int[]{0xff102e2b,0xff080f10,0xff05090a},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0x384fd4c4);for(int i=0;i<5;i++)c.drawCircle(w*.94f,h*.18f,dp(95+i*32),p);p.setStyle(Paint.Style.FILL);}
         void drawRibbon(Canvas c,float y,float slope,int dark,int gold){Path ribbon=new Path();ribbon.moveTo(-45,y);ribbon.cubicTo(120,y+slope,230,y+125,445,y+slope);ribbon.lineTo(445,y+slope+68);ribbon.cubicTo(230,y+193,120,y+slope+68,-45,y+68);ribbon.close();p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,400,0,new int[]{dark,gold,dark},null,Shader.TileMode.CLAMP));c.drawPath(ribbon,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);p.setColor(0xffbda04f);c.drawPath(ribbon,p);p.setStyle(Paint.Style.FILL);}
         void drawGlobe(Canvas c){p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(200,430,310,new int[]{0xff282921,0xff10110f,0xff050505},null,Shader.TileMode.CLAMP));c.drawOval(-150,143,550,780,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setColor(0xffb99a4e);p.setStrokeWidth(1.3f);c.drawOval(-150,143,550,780,p);p.setColor(0xff38382c);for(int i=1;i<6;i++)c.drawOval(-150+i*48,143,550-i*48,780,p);for(int i=0;i<5;i++)c.drawOval(-150,205+i*65,550,280+i*65,p);
             p.setStyle(Paint.Style.FILL);Drawable continents=getDrawable(R.drawable.planet_gold);continents.setBounds(0,0,400,850);continents.draw(c);}
