@@ -32,7 +32,7 @@ final class UpdateController {
         URL url=new URL(value);if(!UpdatePolicy.source(value))throw new Exception("Untrusted update source.");
         Proxy proxy="Connected".equals(TunnelService.state)?Api.updateProxy():null;
         if("Connected".equals(TunnelService.state)&&proxy==null)throw new Exception("The VPN is closing. Retry the update check.");
-        HttpsURLConnection c=(HttpsURLConnection)(proxy==null?url.openConnection():url.openConnection(proxy));c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(false);activeConnection=c;c.setRequestProperty("User-Agent","SalvationMahumaneVPN/"+UpdatePolicy.VERSION_NAME);c.setRequestProperty("Accept","application/json, application/vnd.android.package-archive");return c;
+        HttpsURLConnection c=(HttpsURLConnection)(proxy==null?url.openConnection():url.openConnection(proxy));c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(false);activeConnection=c;c.setRequestProperty("User-Agent","DataSaver/"+UpdatePolicy.VERSION_NAME);c.setRequestProperty("Accept","application/json, application/vnd.android.package-archive");return c;
     }
     void check(boolean manual){if(closed||checking||downloading||installing)return;if(!"Connected".equals(TunnelService.state)&&!"Disconnected".equals(TunnelService.state))return;long now=System.currentTimeMillis();if(!manual&&now-a.prefs.getLong("update_checked",0)<6*3600000L)return;checking=true;status="Checking for updates…";paint();worker.execute(()->{HttpsURLConnection c=null;try{c=open(UpdatePolicy.manifestFor(android.os.Build.SUPPORTED_ABIS));if(c.getResponseCode()!=200)throw new IOException("Update service returned "+c.getResponseCode());ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){bytes.write(b,0,n);if(bytes.size()>65536)throw new IOException("Update response too large.");}}
         JSONObject next=new JSONObject(bytes.toString("UTF-8"));validate(next);release=next;versionName=next.getString("version_name");a.prefs.edit().putString("update_release",next.toString()).putLong("update_checked",now).apply();status=available()?"New update available · "+versionName:"You're up to date · "+UpdatePolicy.VERSION_NAME;
@@ -94,7 +94,7 @@ final class UpdateController {
         }});}catch(RejectedExecutionException error){installing=false;}
     }
     private void handoff(){try{
-        if(Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){a.message("Android needs your permission to install this update. Enable updates from Salvation Mahumane VPN, return here, then tap Install downloaded update.");a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;}
+        if(Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){a.message("Android needs your permission to install this update. Enable updates from Data Saver, return here, then tap Install downloaded update.");a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;}
         Uri uri=Uri.parse("content://"+a.getPackageName()+".updates/pilot.apk");Intent i=new Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(uri,"application/vnd.android.package-archive").setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newRawUri("Verified app update",uri));a.startActivity(i);
     }catch(Exception error){a.message("Android could not open the verified update. Contact WhatsApp support for help.");}}
     void notifyUser(String channel,int id,String title,String detail,boolean update){try{NotificationManager m=(NotificationManager)a.getSystemService(Context.NOTIFICATION_SERVICE);Intent intent=new Intent(a,MainActivity.class).putExtra("show_updates",update);PendingIntent tap=PendingIntent.getActivity(a,id,intent,AndroidCompat.pendingFlags());m.notify(id,AndroidCompat.notification(a,channel,update?"App updates":"Account alerts",3).setSmallIcon(R.drawable.ic_launcher).setContentTitle(title).setContentText(detail).setContentIntent(tap).setAutoCancel(true).build());}catch(SecurityException ignored){}}
@@ -102,5 +102,6 @@ final class UpdateController {
     static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
     synchronized void close(){closed=true;cancelled=true;disconnectActive();worker.shutdown();}
 }
+
 
 

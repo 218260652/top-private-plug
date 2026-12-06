@@ -47,6 +47,8 @@ final class Api {
     void tunnelOnly() { tunnelRequired=true; }
     Api(Vault vault) { this.vault = vault; }
     JSONObject request(String path, JSONObject data, boolean authenticated) throws Exception {
+        // Fail closed until a controlled gateway and service are configured.
+        if (!DataSaverSecurity.gatewayReady()) throw new Exception("Data Saver secure gateway is not configured yet.");
         if(cancelled)throw new java.io.InterruptedIOException("Account request cancelled.");
         String endpoint = vault.endpoint();
         if (endpoint.isEmpty()) throw new Exception("Set your service address in Settings first.");
@@ -161,6 +163,7 @@ final class Api {
         return result;
     }
 }
+
 
 
 
