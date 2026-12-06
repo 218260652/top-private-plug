@@ -33,8 +33,8 @@ def _public_hostname(value):
 
 
 def _credentials(customers):
-    if not isinstance(customers, list) or not 1 <= len(customers) <= 200:
-        raise Fault('Provide 1 to 200 customer credentials')
+    if not isinstance(customers, list) or not 1 <= len(customers) <= 10000:
+        raise Fault('Provide 1 to 10000 customer credentials')
     result=[]
     used_ids=set(); used_accounts=set()
     for customer in customers:

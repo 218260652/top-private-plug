@@ -27,8 +27,9 @@ def main():
  gateway['routing']['rules']=[r for r in gateway['routing']['rules'] if 'ip' not in r]
  client['settings']['vnext'][0].update(address='127.0.0.1',port=gateway_port)
  client['streamSettings']={'network':'ws','security':'none','wsSettings':{'path':'/data-saver'}}
- supplier={'log':{'loglevel':'error'},'inbounds':[{'listen':'127.0.0.1','port':supplier_port,'protocol':'vless','settings':{'clients':[{'id':supplier_id}],'decryption':'none'},'streamSettings':{'network':'ws','wsSettings':{'path':'/supplier'}}}], 'outbounds':[{'protocol':'freedom'}]}
- customer={'log':{'loglevel':'error'},'inbounds':[{'listen':'127.0.0.1','port':client_port,'protocol':'socks','settings':{'auth':'noauth'}}],'outbounds':[client]}
+ supplier={'log':{'loglevel':'debug'},'inbounds':[{'listen':'127.0.0.1','port':supplier_port,'protocol':'vless','settings':{'clients':[{'id':supplier_id}],'decryption':'none'},'streamSettings':{'network':'ws','wsSettings':{'path':'/supplier'}}}], 'outbounds':[{'protocol':'freedom'}]}
+ gateway['log']={'loglevel':'debug'}
+ customer={'log':{'loglevel':'debug'},'inbounds':[{'listen':'127.0.0.1','port':client_port,'protocol':'socks','settings':{'auth':'noauth'}}],'outbounds':[client]}
  listener=socket.socket();listener.bind(('127.0.0.1',echo_port));listener.listen(1);listener.settimeout(15)
  def echo():
   try:
@@ -42,7 +43,7 @@ def main():
     filename=Path(tmp)/f'{index}.json';filename.write_text(json.dumps(config))
     check=subprocess.run([XRAY,'run','-test','-config',str(filename)],capture_output=True,text=True,timeout=20)
     if check.returncode:raise RuntimeError('Xray rejected fixture configuration: '+check.stderr+check.stdout)
-    processes.append(subprocess.Popen([XRAY,'run','-config',str(filename)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+    processes.append(subprocess.Popen([XRAY,'run','-config',str(filename)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True))
    wait_port(client_port)
    with socket.create_connection(('127.0.0.1',client_port),timeout=10) as s:
     s.settimeout(10);s.sendall(b'\x05\x01\x00');assert s.recv(2)==b'\x05\x00'
@@ -56,4 +57,5 @@ def main():
   for p in processes:
    try:p.wait(timeout=5)
    except subprocess.TimeoutExpired:p.kill();p.wait()
+   if p.stdout: print(p.stdout.read()[-12000:])
 if __name__=='__main__':main()
