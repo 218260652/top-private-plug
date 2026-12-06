@@ -142,7 +142,7 @@ public final class TunnelService extends VpnService {
         PendingIntent activity = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), AndroidCompat.pendingFlags());
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, TunnelService.class).setAction("STOP"), AndroidCompat.pendingFlags());
         Notification notification = AndroidCompat.notification(this,"vpn","VPN connection",2).setSmallIcon(za.co.topprivateplug.R.drawable.ic_launcher)
-            .setContentTitle("Salvation Mahumane VPN").setContentText(text).setContentIntent(activity).setOngoing(true)
+            .setContentTitle("Data Saver").setContentText(text).setContentIntent(activity).setOngoing(true)
             .addAction(za.co.topprivateplug.R.drawable.ic_launcher, "Disconnect", stop).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(10, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED);
         else startForeground(10, notification);
@@ -250,7 +250,7 @@ public final class TunnelService extends VpnService {
         // Native sockets bypass the TUN; API calls explicitly use its loopback control proxy.
         // IPv6 stays routed into the tunnel so nothing leaks to the carrier, and
         // TunnelConfig fails it fast because supplier servers have no IPv6 egress.
-        Builder builder = new Builder().setSession("Salvation Mahumane VPN")
+        Builder builder = new Builder().setSession("Data Saver")
             .setMtu(1400).addAddress("10.99.0.2", 30).addAddress("fd00:99::2", 126)
             .addRoute("0.0.0.0", 0).addRoute("::", 0)
             .addDnsServer("1.1.1.1").addDnsServer("8.8.8.8").setBlocking(false);
@@ -404,6 +404,7 @@ public final class TunnelService extends VpnService {
     @Override public void onRevoke() { requestStop(); }
     @Override public void onDestroy() { unwatchNetwork(); requestStop(); if(instance==this)instance=null; super.onDestroy(); }
 }
+
 
 
 
