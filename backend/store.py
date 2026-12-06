@@ -52,6 +52,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile_mail_outbox(id TEXT PRIMARY KEY, payload TEXT NOT NULL,
  attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS profile_mail_due ON profile_mail_outbox(next_attempt);
+CREATE TABLE IF NOT EXISTS resellers(id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
+ password TEXT NOT NULL, display_name TEXT NOT NULL, account_limit INTEGER NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS reseller_sessions(hash TEXT PRIMARY KEY, reseller TEXT NOT NULL REFERENCES resellers(id), expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL,
  password TEXT NOT NULL, totp TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS admin_sessions(hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
@@ -69,6 +73,7 @@ CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, label TEXT NOT NULL, ki
  activated INTEGER, expires INTEGER, key TEXT, suspended INTEGER NOT NULL DEFAULT 0,
  deleted INTEGER NOT NULL DEFAULT 0, profiles TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE,
  created INTEGER NOT NULL, slot INTEGER, carrier TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS reseller_accounts(account TEXT PRIMARY KEY REFERENCES accounts(id), reseller TEXT NOT NULL REFERENCES resellers(id));
 CREATE TABLE IF NOT EXISTS token_networks(hash TEXT PRIMARY KEY, carrier TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id),
  expires INTEGER NOT NULL);
@@ -593,12 +598,12 @@ class Store:
         with self.db() as db:
             db.execute('DELETE FROM sessions WHERE id=?', (session_id,))
 
-    def update_account(self, account_id, data):
+    def update_account(self, account_id, data, connection=None):
         allowed = {'label', 'suspended', 'access_state', 'quota_bytes', 'duration_seconds', 'extend_seconds', 'reset_device', 'carrier', 'profile_ids'}
         if not data or set(data) - allowed:
             raise Fault('Unknown or empty account update')
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with (self.db() if connection is None else nullcontext(connection)) as db:
+            if connection is None: db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM accounts WHERE id=? AND deleted=0', (account_id,)).fetchone()
             if not row:
                 raise Fault('Account not found', 404)
@@ -654,8 +659,13 @@ class Store:
                 if row['kind'] == 'trial':
                     for table in ['trial_tokens', 'trial_xray_sessions', 'trial_devices']:
                         db.execute(f'DELETE FROM {table} WHERE account=?', (account_id,))
+            # Renewals from either dashboard must respect the reseller cap.
+            owner = db.execute('SELECT r.reseller,s.account_limit FROM reseller_accounts r JOIN resellers s ON s.id=r.reseller WHERE r.account=?', (account_id,)).fetchone()
+            if owner:
+                occupied = db.execute('SELECT COUNT(*) AS n FROM reseller_accounts r JOIN accounts a ON a.id=r.account WHERE r.reseller=? AND a.deleted=0 AND (a.expires IS NULL OR a.expires>?)', (owner['reseller'],self.now())).fetchone()['n']
+                if occupied > owner['account_limit']: raise Fault('Customer limit reached; free a place before renewing',409)
             self.audit(db, 'account_updated', account_id, ','.join(sorted(data)))
-        return self.account(account_id)
+            return self.account(account_id, connection=db)
 
     def delete_account(self, account_id):
         with self.db() as db:
@@ -681,6 +691,7 @@ class Store:
             for table in ['tokens', 'trial_tokens', 'token_networks', 'tickets', 'challenges', 'admin_sessions']:
                 db.execute(f'DELETE FROM {table} WHERE expires<=?', (self.now(),))
             db.execute('DELETE FROM usage WHERE at<?', (self.now() - 31 * 86400,))
+
 
 
 

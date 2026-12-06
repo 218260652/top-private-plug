@@ -14,6 +14,7 @@ from aiohttp import web
 from .store import Fault, Store, digest
 from . import xray
 from .profile_mail import ProfileMailer
+from .resellers import Resellers
 
 
 class Limiter:
@@ -36,6 +37,7 @@ class Limiter:
 def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True, gateway_enabled=False, profile_notifier=None):
     limiter = Limiter()
     public_origin = public_origin.rstrip('/')
+    resellers = Resellers(store)
 
     @web.middleware
     async def security(request, handler):
@@ -46,6 +48,11 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
                         raise Fault('Request origin rejected', 403)
                 if request.path != '/admin/api/login':
                     store.admin_auth(request.cookies.get('tpp_admin', ''))
+            if request.path.startswith('/reseller/api/'):
+                if request.method not in ['GET', 'HEAD'] and (request.headers.get('Origin') != public_origin or request.headers.get('X-TPP-Request') != '1'):
+                    raise Fault('Request origin rejected',403)
+                if request.path != '/reseller/api/login':
+                    request['reseller_id'] = resellers.auth(request.cookies.get('tpp_reseller',''))
             if request.path.startswith('/v1/'):
                 # Many trial devices can share a NAT address. Bound each bearer
                 # separately while preserving an aggregate rate limit per IP.
@@ -118,6 +125,42 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
         accounts = store.accounts()
         return web.json_response({'accounts': accounts, 'profiles': [p for p in store.profiles() if p['engine'] == 'xray'], 'audit': store.audit_list(),
                                   'connection_method': 'imported-profile', 'gateway_enabled': False, 'server_time': store.now(), 'presence_window_seconds': 30})
+
+    async def reseller_admin_list(request):
+        return web.json_response({'resellers':resellers.listing()})
+
+    async def reseller_admin_create(request):
+        return web.json_response(resellers.create(await body(request)),status=201)
+
+    async def reseller_admin_update(request):
+        return web.json_response(resellers.edit(request.match_info['id'],await body(request)))
+
+    async def reseller_login(request):
+        limiter.check(('reseller_login',peer(request)),5,300)
+        data=await body(request)
+        cookie=resellers.login(data.get('username',''),data.get('password',''))
+        response=web.json_response({'ok':True})
+        response.set_cookie('tpp_reseller',cookie,httponly=True,secure=secure_cookies,samesite='Strict',path='/reseller',max_age=28800)
+        return response
+
+    async def reseller_logout(request):
+        resellers.logout(request.cookies.get('tpp_reseller',''))
+        response=web.json_response({'ok':True});response.del_cookie('tpp_reseller',path='/reseller');return response
+
+    async def reseller_state(request):
+        return web.json_response(resellers.state(request['reseller_id']))
+
+    async def reseller_issue(request):
+        return web.json_response(resellers.issue(request['reseller_id'],await body(request)),status=201)
+
+    async def reseller_update(request):
+        return web.json_response(resellers.update(request['reseller_id'],request.match_info['id'],await body(request)))
+
+    async def reseller_delete(request):
+        return web.json_response(resellers.delete(request['reseller_id'],request.match_info['id']))
+
+    async def reseller_index(request):
+        return web.FileResponse(Path(__file__).parent / 'static' / 'reseller.html')
 
     async def issue(request):
         data = await body(request)
@@ -240,6 +283,17 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
     app.router.add_post('/admin/api/login', login)
     app.router.add_post('/admin/api/logout', logout)
     app.router.add_get('/admin/api/state', admin_state)
+    app.router.add_get('/admin/api/resellers',reseller_admin_list)
+    app.router.add_post('/admin/api/resellers',reseller_admin_create)
+    app.router.add_patch('/admin/api/resellers/{id}',reseller_admin_update)
+    app.router.add_get('/reseller',reseller_index)
+    app.router.add_get('/reseller/',reseller_index)
+    app.router.add_post('/reseller/api/login',reseller_login)
+    app.router.add_post('/reseller/api/logout',reseller_logout)
+    app.router.add_get('/reseller/api/state',reseller_state)
+    app.router.add_post('/reseller/api/accounts',reseller_issue)
+    app.router.add_patch('/reseller/api/accounts/{id}',reseller_update)
+    app.router.add_delete('/reseller/api/accounts/{id}',reseller_delete)
     app.router.add_post('/admin/api/accounts', issue)
     app.router.add_patch('/admin/api/accounts/{id}', account_update)
     app.router.add_delete('/admin/api/accounts/{id}', account_delete)
@@ -305,6 +359,7 @@ async def main():
 
 if __name__ == '__main__':
     asyncio.run(main())
+
 
 
 
