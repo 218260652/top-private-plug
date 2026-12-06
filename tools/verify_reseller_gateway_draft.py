@@ -27,7 +27,7 @@ def main():
  gateway['routing']['rules']=[r for r in gateway['routing']['rules'] if 'ip' not in r]
  client['settings']['vnext'][0].update(address='127.0.0.1',port=gateway_port)
  client['streamSettings']={'network':'ws','security':'none','wsSettings':{'path':'/data-saver'}}
- supplier={'log':{'loglevel':'debug'},'inbounds':[{'listen':'127.0.0.1','port':supplier_port,'protocol':'vless','settings':{'clients':[{'id':supplier_id}],'decryption':'none'},'streamSettings':{'network':'ws','wsSettings':{'path':'/supplier'}}}], 'outbounds':[{'protocol':'freedom'}]}
+ supplier={'log':{'loglevel':'debug'},'inbounds':[{'listen':'127.0.0.1','port':supplier_port,'protocol':'vless','settings':{'clients':[{'id':supplier_id}],'decryption':'none'},'streamSettings':{'network':'ws','wsSettings':{'path':'/supplier'}}}], 'outbounds':[{'protocol':'freedom','settings':{'finalRules':[{'action':'allow','network':'tcp','ip':['127.0.0.1/32'],'port':str(echo_port)}]}}]}
  gateway['log']={'loglevel':'debug'}
  customer={'log':{'loglevel':'debug'},'inbounds':[{'listen':'127.0.0.1','port':client_port,'protocol':'socks','settings':{'auth':'noauth'}}],'outbounds':[client]}
  listener=socket.socket();listener.bind(('127.0.0.1',echo_port));listener.listen(1);listener.settimeout(15)
