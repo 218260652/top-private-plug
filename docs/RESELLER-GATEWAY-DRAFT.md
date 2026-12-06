@@ -1,0 +1,11 @@
+# Reseller gateway prototype — not production ready
+
+This branch explores an Xray VLESS/WebSocket relay. Its generator creates customer-facing credentials independently from the owner's supplier credential; only the generated gateway configuration contains the supplier connection. Each customer's generated client outbound contains a gateway address and that customer's own UUID. It requires verified TLS for the imported supplier outbound, and binds the gateway's WebSocket and statistics listeners to loopback so that an external TLS reverse proxy is mandatory.
+
+This is an offline prototype and is **not wired into Data Saver, the reseller API, the database, or the existing VPN**. Do not expose it publicly or use it to sell accounts.
+
+It does not implement provisioning, expiry, suspension, reliable server-side data limits, hard usage settlement, revocation of established streams, per-device limits, trial sharing controls, abuse prevention, real TLS reverse proxy provisioning, controlled secret storage, monitoring, failover, or operational deployment. Private destination rules are defense in depth only and have not been proven to prevent DNS rebinding or requests to internal services. A production implementation must enforce network egress at the operating-system or network layer, protect the statistics endpoint, and evaluate trust and abuse risks independently. Existing subscriber-supplied credentials may be extracted by someone who controls their phone; separate credentials limit scope but are not unextractable.
+
+The isolated automated test starts three Xray processes and a local echo fixture. Its loopback-only fixture intentionally disables TLS and the private-address block to exercise traffic between local processes. This is not a test of real supplier connectivity, certificate validation, traffic accounting, or customer-device connectivity. The generator itself refuses unverified supplier TLS. Many existing supplier profiles explicitly disable TLS verification; those need a verified endpoint before this design can be used securely.
+
+Hosting has not been selected. Render documents free-service idling, usage limits and possible outbound-bandwidth billing. Do not deploy a traffic gateway there until account usage, total costs, provider terms and the user's free-only requirement are confirmed.
