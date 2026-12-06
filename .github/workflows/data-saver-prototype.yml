@@ -1,0 +1,48 @@
+name: Data Saver prototype build
+on:
+  push:
+    branches: [work/data-saver-prototype]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          cmdline-tools-version: '12266719'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 76a6e2172210613fcb4aa32b6de55bcd9452ce43
+          path: .xray-source
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .xray-source/go.mod
+          cache-dependency-path: .xray-source/go.sum
+      - name: Build native engine
+        run: |
+          python tools/prepare_xray_compat.py --source .xray-source
+          python tools/verify_xray_chain.py --source .xray-source
+          bash tools/build_xray.sh
+      - name: Compile prototype APK
+        run: python tools/build_android.py --sdk "$ANDROID_HOME"
+      - name: Save internal prototype
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: data-saver-internal-prototype
+          path: Data-Saver-1.0.0.apk
+          if-no-files-found: error
+          retention-days: 1
