@@ -1,0 +1,28 @@
+name: Isolated gateway prototype checks
+on:
+  pull_request:
+    paths:
+      - 'backend/reseller_gateway_draft.py'
+      - 'tests/test_reseller_gateway_draft.py'
+      - 'tools/verify_reseller_gateway_draft.py'
+      - '.github/workflows/reseller-gateway-draft.yml'
+permissions:
+  contents: read
+jobs:
+  gateway-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.0'
+      - run: python -m pip install -r requirements.lock
+      - run: go install github.com/xtls/xray-core/main@v1.260327.1-0.20261021115930-1b1647cd9ddf
+      - run: python -m unittest tests.test_reseller_gateway_draft -v
+      - run: XRAY_BIN="$(go env GOPATH)/bin/main" PYTHONPATH=. python tools/verify_reseller_gateway_draft.py
