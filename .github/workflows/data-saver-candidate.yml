@@ -32,6 +32,8 @@ jobs:
         with:
           go-version-file: .xray-source/go.mod
           cache-dependency-path: .xray-source/go.sum
+      - name: Verify requested support and layout changes
+        run: python tools/verify_data_saver_changes.py
       - name: Build native engine
         run: |
           python tools/prepare_xray_compat.py --source .xray-source
