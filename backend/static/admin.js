@@ -90,12 +90,13 @@ async function refresh() {
   refreshInFlight=job;return job;
 }
 function view(name) {
-  if(!['overview','accounts','profiles','activity'].includes(name))return;
+  if(!['overview','accounts','profiles','resellers','activity'].includes(name))return;
   currentView = name;
+  if(name==='resellers') loadResellers().catch(e=>notice(e.message));
   document.querySelectorAll('.view').forEach(el => el.hidden = el.id !== name + '-view');
   document.querySelectorAll('nav button').forEach(el => el.classList.toggle('selected', el.dataset.view === name));
-  $('page-title').textContent = {overview:'Overview',accounts:'Access accounts',profiles:'Connection profiles',activity:'Activity log'}[name];
-  $('page-description').textContent={overview:'Your service, at a glance.',accounts:'Usage, recent heartbeats and device registrations for every code.',profiles:'Import connection settings and create access codes.',activity:'Your latest account and administration events.'}[name];
+  $('page-title').textContent = {overview:'Overview',accounts:'Access accounts',profiles:'Connection profiles',resellers:'Resellers',activity:'Activity log'}[name];
+  $('page-description').textContent={overview:'Your service, at a glance.',accounts:'Usage, recent heartbeats and device registrations for every code.',profiles:'Import connection settings and create access codes.',resellers:'Create partners and manage their customer limits.',activity:'Your latest account and administration events.'}[name];
 }
 function render() {
   const accounts=state.accounts;
@@ -363,3 +364,11 @@ function editLocation(p){
  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const body={};for(const key of Object.keys(fields))body[key]=form.elements[key].value.trim();body.conflict=conflict.checked;await api('xray-profiles/'+p.id+'/location','PUT',body);dialog.close();await refresh();}catch(e){error.textContent=e.message;save.disabled=false;}};
  dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
 }
+
+
+async function loadResellers(){
+ const data=await api('resellers');
+ $('reseller-list').innerHTML=data.resellers.map(r=>`<article class="partner-row"><div><strong>${escape(r.display_name)}</strong><p class="muted">${escape(r.username)} · ${r.used_slots} / ${r.account_limit} accounts · ${r.enabled?'Enabled':'Disabled'}</p></div><div class="row-actions"><button data-limit-reseller="${escape(r.id)}" data-limit="${r.account_limit}">Change limit</button><button data-toggle-reseller="${escape(r.id)}" data-enabled="${r.enabled?'1':'0'}">${r.enabled?'Disable':'Enable'}</button><button data-password-reseller="${escape(r.id)}">Reset password</button></div></article>`).join('')||'<div class="empty-state">No reseller accounts yet.</div>';
+}
+$('reseller-create').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));d.account_limit=Number(d.account_limit);try{await api('resellers','POST',d);f.reset();notice('Reseller created. Share their sign-in details privately.');await loadResellers();}catch(err){notice(err.message);}});
+$('reseller-list').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.dataset.limitReseller){const value=prompt('New customer limit (1–200)',b.dataset.limit);if(value===null)return;await api('resellers/'+b.dataset.limitReseller,'PATCH',{account_limit:Number(value)});}else if(b.dataset.toggleReseller){await api('resellers/'+b.dataset.toggleReseller,'PATCH',{enabled:b.dataset.enabled!=='1'});}else if(b.dataset.passwordReseller){const p=prompt('New password (at least 14 characters)');if(p===null)return;await api('resellers/'+b.dataset.passwordReseller,'PATCH',{password:p});}await loadResellers();}catch(err){notice(err.message);}});
