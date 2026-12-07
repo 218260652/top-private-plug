@@ -44,6 +44,12 @@ class ResellerTests(unittest.IsolatedAsyncioTestCase):
         response=await self.client.post('/reseller/api/accounts',json=self.data());self.assertEqual(response.status,403)
         self.r.edit(self.a,{'enabled':False})
         response=await self.client.get('/reseller/api/state');self.assertEqual(response.status,401)
+    async def test_public_reseller_creation_fails_closed(self):
+        response=await self.client.post('/reseller/api/login',headers=self.h,json={'username':'alice','password':'a secure reseller password'})
+        self.assertEqual(response.status,200)
+        response=await self.client.post('/reseller/api/accounts',headers=self.h,json=self.data())
+        self.assertEqual(response.status,503)
+        self.assertEqual(self.r.state(self.a)['used_slots'],0)
     async def test_simultaneous_creation_is_atomic(self):
         def create(_):
             try:self.r.issue(self.a,self.data());return True
