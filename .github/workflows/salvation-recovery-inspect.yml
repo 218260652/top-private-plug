@@ -1,0 +1,32 @@
+name: Inspect Salvation release for recovery
+on:
+  push:
+    branches: [work/salvation-railway-recovery]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch published release
+        run: |
+          curl --fail --silent --show-error --location 'https://wfqsmsmozqvwuejpftfh.supabase.co/storage/v1/object/public/vpn-releases/updates/latest.json' -o manifest.json
+          python3 -c 'import json; p=json.load(open("manifest.json")); print("Published version:",p.get("version_name"),"package:",p.get("package_name")); print("URL:",p.get("apk_url"))'
+          python3 -c 'import json; p=json.load(open("manifest.json")); open("apk-url.txt","w").write(p["apk_url"])'
+          curl --fail --silent --show-error --location "$(cat apk-url.txt)" -o published.apk
+      - name: Decode existing release
+        run: |
+          curl --fail --silent --show-error --location 'https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar' -o apktool.jar
+          java -jar apktool.jar d --force -o decoded published.apk
+          find decoded -name Vault.smali -exec cp {} Vault.smali \;
+          cp decoded/apktool.yml release-apktool.yml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: recovery-inspection
+          path: |
+            Vault.smali
+            release-apktool.yml
+            manifest.json
+          if-no-files-found: error
+          retention-days: 1
