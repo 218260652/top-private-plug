@@ -94,7 +94,13 @@ class Resellers:
             r=db.execute('SELECT account_limit,enabled FROM resellers WHERE id=?',(rid,)).fetchone()
             if not r or not r['enabled']: raise Fault('Reseller is disabled',403)
             if self.count(db,rid)>=r['account_limit']: raise Fault('Customer limit reached',409)
-            profiles=[p['id'] for p in db.execute("SELECT p.id FROM profiles p JOIN xray_profiles x ON x.profile=p.id WHERE p.enabled=1 AND p.carrier IN (?, 'Any') ORDER BY p.id",(carrier,))]
+            # Owner-selected direct profile; never assign unrelated customer profiles.
+            # Test instances may supply their own explicit profile ID.
+            import os
+            selected = os.environ.get('RESELLER_MTN_PROFILE_ID', '')
+            if carrier != 'MTN' or not selected:
+                raise Fault('Only the owner-selected MTN connection is available',409)
+            profiles=[p['id'] for p in db.execute("SELECT p.id FROM profiles p JOIN xray_profiles x ON x.profile=p.id WHERE p.enabled=1 AND p.carrier='MTN' AND p.id=?",(selected,))]
             if not profiles: raise Fault('No connection is available for this network. Contact the administrator.',409)
             result=self.store.issue(dict(data,profile_ids=profiles[:20]),connection=db)
             db.execute('INSERT INTO reseller_accounts(account,reseller) VALUES(?,?)',(result['account']['id'],rid))
