@@ -8,6 +8,12 @@ import uuid
 from .store import Fault, digest
 
 
+# Mobile carriers can briefly stall HTTPS while the Xray tunnel itself remains
+# healthy. Keep leases long enough to survive that stall; explicit account,
+# profile, expiry, suspension, and quota checks still run on every heartbeat.
+LEASE_IDLE_SECONDS = 90
+
+
 def host(value):
     if not isinstance(value, str) or len(value) > 253:
         raise Fault('Invalid server hostname')
@@ -256,13 +262,13 @@ def connect(store, token, data):
         if not x:
             raise Fault('Imported profile not found', 404)
         config = normalize(json.loads(x['config']), allow_insecure=bool(x['insecure']))[0]
-        active = db.execute('SELECT 1 FROM sessions WHERE account=? AND seen>?', (row['id'], store.now()-30)).fetchone()
+        active = db.execute('SELECT 1 FROM sessions WHERE account=? AND seen>?', (row['id'], store.now()-LEASE_IDLE_SECONDS)).fetchone()
         if row['kind'] == 'trial':
             active_x = db.execute('SELECT 1 FROM trial_xray_sessions WHERE account=? AND device_key=? AND seen>?',
-                                  (row['id'], device_key, store.now()-30)).fetchone()
+                                  (row['id'], device_key, store.now()-LEASE_IDLE_SECONDS)).fetchone()
         else:
             active_x = db.execute('SELECT 1 FROM xray_sessions WHERE account=? AND seen>?',
-                                  (row['id'], store.now()-30)).fetchone()
+                                  (row['id'], store.now()-LEASE_IDLE_SECONDS)).fetchone()
         if active or active_x:
             raise Fault('Device already connected; disconnect first', 409)
         lease = secrets.token_urlsafe(32)
@@ -277,7 +283,7 @@ def connect(store, token, data):
             db.execute('INSERT INTO xray_sessions(account,profile,version,lease,seen,up,down) VALUES(?,?,?,?,?,0,0)',
                        (row['id'], p['id'], p['version'], digest(lease), store.now()))
         profile = metadata(db, [dict(p)])[0]
-    return {'engine': 'xray', 'profile': profile, 'config': config, 'lease': lease, 'lease_seconds': 30}
+    return {'engine': 'xray', 'profile': profile, 'config': config, 'lease': lease, 'lease_seconds': LEASE_IDLE_SECONDS}
 
 
 def heartbeat(store, token, data):
@@ -298,7 +304,7 @@ def heartbeat(store, token, data):
         else:
             session = db.execute('SELECT * FROM xray_sessions WHERE account=? AND lease=?',
                                  (row['id'], digest(lease))).fetchone()
-        if not session or session['seen'] <= store.now()-30:
+        if not session or session['seen'] <= store.now()-LEASE_IDLE_SECONDS:
             raise Fault('Connection lease expired; reconnect', 403)
         p = db.execute('SELECT * FROM profiles WHERE id=?', (session['profile'],)).fetchone()
         if not p or not p['enabled'] or p['version'] != session['version'] or p['id'] not in json.loads(row['profiles']) or (row['carrier'] and p['carrier'] not in (row['carrier'],'Any')):
@@ -328,7 +334,7 @@ def heartbeat(store, token, data):
             allowed = row['used']+delta_up+delta_down < row['quota']
     if not allowed:
         raise Fault('Data allowance exhausted', 403)
-    return {'ok': True, 'lease_seconds': 30, 'enforcement': 'app-reported'}
+    return {'ok': True, 'lease_seconds': LEASE_IDLE_SECONDS, 'enforcement': 'app-reported'}
 
 
 def disconnect(store, token, data):
