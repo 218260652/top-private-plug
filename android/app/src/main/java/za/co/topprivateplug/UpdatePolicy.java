@@ -5,9 +5,9 @@ import java.net.URI;
 final class UpdatePolicy {
     static final int VERSION_CODE=1;
     static final String VERSION_NAME="1.0.0";
-    static final String HOST="data-saver.invalid";
-    static final String STORAGE_HOST="data-saver.invalid";
-    static final String PREFIX="/storage/v1/object/public/vpn-releases";
+    static final String HOST="wfqsmsmozqvwuejpftfh.supabase.co";
+    static final String STORAGE_HOST="wfqsmsmozqvwuejpftfh.supabase.co";
+    static final String PREFIX="/storage/v1/object/public/vpn-releases/data-saver";
     static final String MANIFEST="https://"+STORAGE_HOST+PREFIX+"/updates/latest.json";
     static String manifestFor(String[] abis){for(String abi:abis)if("arm64-v8a".equals(abi)||"armeabi-v7a".equals(abi)||"x86".equals(abi)||"x86_64".equals(abi))return "https://"+STORAGE_HOST+PREFIX+"/updates/"+abi+".json";return MANIFEST;}
     static boolean source(String value)throws Exception{
@@ -19,4 +19,5 @@ final class UpdatePolicy {
         if(code<1||name==null||name.isEmpty()||name.length()>60||!source(url)||!new URI(url).getPath().endsWith(".apk")||hash==null||!hash.matches("[0-9a-f]{64}")||size<10000||size>100*1024*1024L)throw new Exception("The update information was rejected. Please contact support.");
     }
 }
+
 
