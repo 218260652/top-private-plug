@@ -8,10 +8,11 @@ final class UpdatePolicy {
     static final String HOST="wfqsmsmozqvwuejpftfh.supabase.co";
     static final String STORAGE_HOST="wfqsmsmozqvwuejpftfh.supabase.co";
     static final String PREFIX="/storage/v1/object/public/vpn-releases/data-saver";
-    static final String MANIFEST="https://"+STORAGE_HOST+PREFIX+"/updates/latest.json";
-    static String manifestFor(String[] abis){for(String abi:abis)if("arm64-v8a".equals(abi)||"armeabi-v7a".equals(abi)||"x86".equals(abi)||"x86_64".equals(abi))return "https://"+STORAGE_HOST+PREFIX+"/updates/"+abi+".json";return MANIFEST;}
+    static final String MANIFEST="https://raw.githubusercontent.com/218260652/top-private-plug/work/data-saver-releases/downloads/data-saver/latest.json";
+    static String manifestFor(String[] abis){return MANIFEST;}
     static boolean source(String value)throws Exception{
         URI u=new URI(value);if(!"https".equals(u.getScheme())||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||(u.getPort()!=-1&&u.getPort()!=443))return false;
+        if ("raw.githubusercontent.com".equals(u.getHost())) return value.equals(MANIFEST);
         String path=u.getPath();if(STORAGE_HOST.equals(u.getHost())){if(!path.startsWith(PREFIX+"/"))return false;path=path.substring(PREFIX.length());}else if(!HOST.equals(u.getHost()))return false;
         return path.matches("/updates/(latest|arm64-v8a|armeabi-v7a|x86|x86_64)\\.json")||path.matches("/downloads/Data-Saver-[0-9]+\\.[0-9]+\\.[0-9]+(-(arm64-v8a|armeabi-v7a|x86|x86_64))?\\.apk");
     }
