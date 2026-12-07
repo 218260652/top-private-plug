@@ -48,7 +48,7 @@ def main():
     run(tools / 'aapt2', 'compile', '--dir', source / 'res', '-o', build / 'res.zip')
     ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
     manifest = ET.parse(source / 'AndroidManifest.xml')
-    manifest.getroot().set('package', 'za.co.datasaver.vpn')
+    manifest.getroot().set('package', 'za.co.datasaver.test')
     manifest.write(build / 'AndroidManifest.xml', encoding='utf-8', xml_declaration=True)
     run(tools / 'aapt2', 'link', '-o', build / 'base.apk', '--manifest', build / 'AndroidManifest.xml',
         '-I', android, '--java', build / 'gen', '--custom-package', 'za.co.topprivateplug', '--min-sdk-version', '21', '--target-sdk-version', '35',
@@ -91,7 +91,7 @@ def main():
         alias = 'androiddebugkey'
         password = 'pass:android'
     suffix = '' if args.abi == 'universal' else '-' + args.abi
-    output = ROOT / ('Data-Saver-1.0.0' + suffix + '.apk')
+    output = ROOT / ('Data-Saver-Owner-Test-1.0.0' + suffix + '.apk')
     run(tools / 'apksigner', 'sign', '--ks', keystore, '--ks-key-alias', alias, '--ks-pass', password,
         '--key-pass', password, '--out', output, build / 'aligned.apk')
     run(tools / 'apksigner', 'verify', '--verbose', output)

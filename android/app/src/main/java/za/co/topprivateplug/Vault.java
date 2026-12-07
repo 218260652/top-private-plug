@@ -14,7 +14,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class Vault {
-    static final String DEFAULT_SERVICE_ORIGIN = "https://data-saver.invalid";
+    static final String DEFAULT_SERVICE_ORIGIN = "https://top-private-plug-admin.onrender.com";
     private final SharedPreferences prefs;
     private final Context context;
     Vault(Context context) { this.context=context.getApplicationContext();DeviceKey.initialize(context);prefs = context.getSharedPreferences("tpp", Context.MODE_PRIVATE); }

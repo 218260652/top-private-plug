@@ -1,0 +1,70 @@
+name: Data Saver owner connection test
+on:
+  push:
+    branches: [work/data-saver-owner-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          cmdline-tools-version: '12266719'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 76a6e2172210613fcb4aa32b6de55bcd9452ce43
+          path: .xray-source
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .xray-source/go.mod
+          cache-dependency-path: .xray-source/go.sum
+      - name: Build native engine
+        run: |
+          python tools/prepare_xray_compat.py --source .xray-source
+          python tools/verify_xray_chain.py --source .xray-source
+          bash tools/build_xray.sh
+      - name: Compile prototype APK
+        run: python tools/build_android.py --sdk "$ANDROID_HOME"
+      - name: Verify prototype launches on Android emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/data-saver-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64' > /tmp/data-saver-emulator-install.log
+          echo no | avdmanager create avd -n data-saver -k 'system-images;android-35;google_apis;x86_64' --device pixel_6 -p "$ANDROID_AVD_HOME/data-saver.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd data-saver -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics -no-snapshot > /tmp/data-saver-emulator.log 2>&1 &
+          timeout 90 adb wait-for-device || { cat /tmp/data-saver-emulator.log; exit 1; }
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { cat /tmp/data-saver-emulator.log; exit 1; }
+          adb shell input keyevent 82
+          adb install -r Data-Saver-Owner-Test-1.0.0.apk
+          adb shell am start -n za.co.datasaver.test/za.co.topprivateplug.MainActivity
+          sleep 4
+          adb shell uiautomator dump /sdcard/window.xml > /dev/null
+          adb shell cat /sdcard/window.xml > /tmp/data-saver-window.xml
+          python -c 's=open("/tmp/data-saver-window.xml").read(); assert "DATA SAVER" in s, "Data Saver label missing"; print("Data Saver launch and brand verified")'
+          adb shell screencap -p /sdcard/data-saver.png
+          adb pull /sdcard/data-saver.png data-saver-prototype.png > /dev/null
+          adb emu kill
+      - name: Save internal prototype
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: data-saver-owner-test
+          path: |
+            Data-Saver-Owner-Test-1.0.0.apk
+            data-saver-prototype.png
+          if-no-files-found: error
+          retention-days: 1
