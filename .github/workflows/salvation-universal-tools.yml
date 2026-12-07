@@ -1,0 +1,19 @@
+name: Prepare Salvation build utilities
+on: [push, workflow_dispatch]
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar -o apktool.jar
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          cp "$BT/zipalign" ./zipalign
+          cp -r "$BT/lib64" ./lib64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: apk-recovery-tools
+          path: |
+            apktool.jar
+            zipalign
+            lib64/
+          retention-days: 1
