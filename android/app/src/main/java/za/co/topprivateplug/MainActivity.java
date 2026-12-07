@@ -114,7 +114,7 @@ public final class MainActivity extends Activity {
     void home(){country();if(vault.token().isEmpty()){activation();return;}
         LinearLayout networks=new LinearLayout(this);networks.setGravity(Gravity.CENTER_VERTICAL);networks.setBackground(shape(0xfff4f5ff,0,19));networks.setClipToOutline(true);
         ImageView mtn=networkLogo("MTN");mtn.setBackgroundColor(YELLOW);mtn.setPadding(dp(7),dp(6),dp(7),dp(6));networks.addView(mtn,new LinearLayout.LayoutParams(0,dp(57),1));
-        ImageView cell=networkLogo("Cell C");cell.setBackgroundColor(0xff090909);networks.addView(cell,new LinearLayout.LayoutParams(0,dp(57),1));
+        ImageView cellLogo=networkLogo("Cell C");cellLogo.setBackgroundColor(0xff090909);networks.addView(cellLogo,new LinearLayout.LayoutParams(0,dp(57),1));
         TextView telkom=text("Telkom",21,0xff00a9ce,true);telkom.setGravity(Gravity.CENTER);networks.addView(telkom,new LinearLayout.LayoutParams(0,dp(57),1));networks.setContentDescription("MTN, Cell C and Telkom. Tap to choose your assigned network.");networks.setOnClickListener(v->selectNetwork());add(content,networks,14);
         LinearLayout metrics=new LinearLayout(this);metrics.setPadding(dp(8),dp(13),dp(8),dp(13));metrics.setBackground(shape(PANEL,LINE,23));
         for(String key:new String[]{"uploaded","downloaded","latency"}){LinearLayout cell=column();center(cell,key.toUpperCase(Locale.ROOT),12,MUTED,3);TextView value=text("—",18,TEXT,true);value.setTag(key);value.setGravity(Gravity.CENTER);liveLabels.add(value);add(cell,value,0);metrics.addView(cell,new LinearLayout.LayoutParams(0,-2,1));}add(content,metrics,14);
