@@ -1,0 +1,54 @@
+name: Build Salvation endpoint recovery
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch verified published APK
+        run: |
+          curl -fsSL 'https://wfqsmsmozqvwuejpftfh.supabase.co/storage/v1/object/public/vpn-releases/downloads/Salvation-Mahumane-VPN-1.0.12-arm64-v8a.apk' -o published.apk
+          echo '426df40437ba0bbd88a459661477531d40d921d215f8ef28365ef6ee88da4d1b  published.apk' | sha256sum -c -
+          curl -fsSL https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar -o apktool.jar
+      - name: Patch endpoint and version
+        shell: bash
+        run: |
+          java -jar apktool.jar d -f published.apk -o decoded
+          python3 - <<'PY'
+          from pathlib import Path
+          p=next(Path("decoded").glob("smali*/za/co/topprivateplug/Vault.smali"))
+          s=p.read_text()
+          a=s.index(".method endpoint()Ljava/lang/String;")
+          b=s.index(".end method",a)+len(".end method")
+          old=s[a:b]
+          assert 'top-private-plug-admin.onrender.com' in old
+          patched=old.replace('    return-object v0', '''    const-string v1, "https://top-private-plug-admin.onrender.com"
+          
+              invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+          
+              move-result v1
+          
+              if-eqz v1, :recovery_return
+          
+              const-string v0, "https://top-private-plug-production.up.railway.app"
+          
+              :recovery_return
+              return-object v0''')
+          p.write_text(s[:a]+patched+s[b:])
+          y=Path("decoded/apktool.yml")
+          t=y.read_text().replace("versionCode: 112","versionCode: 113").replace("versionName: 1.0.12","versionName: 1.0.13")
+          assert "versionCode: 113" in t and "versionName: 1.0.13" in t
+          y.write_text(t)
+          PY
+          java -jar apktool.jar b decoded -o rebuilt-unsigned.apk
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BUILD_TOOLS/zipalign" -f -p 4 rebuilt-unsigned.apk recovery-aligned.apk
+          "$BUILD_TOOLS/zipalign" -c -p 4 recovery-aligned.apk
+          cp "$BUILD_TOOLS/lib/apksigner.jar" apksigner.jar
+          java -jar apksigner.jar verify --print-certs published.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: salvation-recovery-unsigned
+          path: |
+            recovery-aligned.apk
+            apksigner.jar
+          retention-days: 1
