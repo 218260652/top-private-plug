@@ -1,4 +1,4 @@
-import tempfile, unittest
+import tempfile, unittest, os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from aiohttp.test_utils import TestClient, TestServer
@@ -16,7 +16,9 @@ class ResellerTests(unittest.IsolatedAsyncioTestCase):
         self.a=self.r.create(dict(username='alice',password='a secure reseller password',display_name='Alice',account_limit=1))['id']
         self.b=self.r.create(dict(username='bob',password='a secure reseller password',display_name='Bob',account_limit=2))['id']
         config={'outbounds':[{'protocol':'trojan','settings':{'servers':[{'address':'vpn.example.com','port':443,'password':'private-server-secret'}]},'streamSettings':{'network':'tcp','security':'tls','tlsSettings':{'serverName':'vpn.example.com'}}}]}
-        xray.save(self.store,{'name':'MTN','carrier':'MTN','config':config,'enabled':True})
+        profile=xray.save(self.store,{'name':'MTN','carrier':'MTN','config':config,'enabled':True})
+        os.environ['RESELLER_MTN_PROFILE_ID']=profile['id']
+        self.addCleanup(os.environ.pop,'RESELLER_MTN_PROFILE_ID',None)
         self.client=TestClient(TestServer(create_app(self.store,'https://test.example',False)));await self.client.start_server()
         self.h={'Origin':'https://test.example','X-TPP-Request':'1'}
     async def asyncTearDown(self): await self.client.close();self.tmp.cleanup()
@@ -44,12 +46,12 @@ class ResellerTests(unittest.IsolatedAsyncioTestCase):
         response=await self.client.post('/reseller/api/accounts',json=self.data());self.assertEqual(response.status,403)
         self.r.edit(self.a,{'enabled':False})
         response=await self.client.get('/reseller/api/state');self.assertEqual(response.status,401)
-    async def test_public_reseller_creation_fails_closed(self):
+    async def test_reseller_code_creation(self):
         response=await self.client.post('/reseller/api/login',headers=self.h,json={'username':'alice','password':'a secure reseller password'})
         self.assertEqual(response.status,200)
         response=await self.client.post('/reseller/api/accounts',headers=self.h,json=self.data())
-        self.assertEqual(response.status,503)
-        self.assertEqual(self.r.state(self.a)['used_slots'],0)
+        self.assertEqual(response.status,201)
+        self.assertEqual(self.r.state(self.a)['used_slots'],1)
     async def test_simultaneous_creation_is_atomic(self):
         def create(_):
             try:self.r.issue(self.a,self.data());return True

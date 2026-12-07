@@ -151,8 +151,7 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
         return web.json_response(resellers.state(request['reseller_id']))
 
     async def reseller_issue(request):
-        # Never expose supplier profiles while the controlled gateway is unfinished.
-        raise Fault('Customer code creation is unavailable until the secure gateway is ready.',503)
+        return web.json_response(resellers.issue(request['reseller_id'], await body(request)),status=201)
 
     async def reseller_update(request):
         return web.json_response(resellers.update(request['reseller_id'],request.match_info['id'],await body(request)))
