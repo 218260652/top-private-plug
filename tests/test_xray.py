@@ -249,16 +249,21 @@ class XrayTests(unittest.TestCase):
         self.assertEqual(self.store.account(self.account)['used'],1000)
         with self.assertRaises(Fault): self.connect()
 
+    def test_mobile_heartbeat_stall_within_grace_keeps_lease(self):
+        r=self.connect()
+        self.clock[0]+=30
+        self.assertTrue(self.beat(r)['ok'])
+
     def test_stale_or_wrong_lease_rejected(self):
         r=self.connect()
         with self.assertRaises(Fault): self.beat({'lease':'wrong'})
         with self.assertRaises(Fault): self.beat({'lease':None})
-        self.clock[0]+=30
+        self.clock[0]+=xray.LEASE_IDLE_SECONDS
         with self.assertRaises(Fault): self.beat(r)
         newer=self.connect(); self.assertNotEqual(newer['lease'],r['lease'])
 
     def test_old_disconnect_does_not_revoke_new_connection(self):
-        old=self.connect(); self.clock[0]+=30; newer=self.connect()
+        old=self.connect(); self.clock[0]+=xray.LEASE_IDLE_SECONDS; newer=self.connect()
         xray.disconnect(self.store,self.auth['token'],{'lease':old['lease']})
         self.assertTrue(self.beat(newer)['ok'])
 
