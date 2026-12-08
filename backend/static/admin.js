@@ -92,6 +92,7 @@ async function refresh() {
 function view(name) {
   if(!['overview','accounts','profiles','resellers','activity'].includes(name))return;
   currentView = name;
+  if (name === 'accounts') renderAccounts();
   if(name==='resellers') loadResellers().catch(e=>notice(e.message));
   document.querySelectorAll('.view').forEach(el => el.hidden = el.id !== name + '-view');
   document.querySelectorAll('nav button').forEach(el => el.classList.toggle('selected', el.dataset.view === name));
@@ -119,7 +120,7 @@ function render() {
     metric(kind+'-registered',group.reduce((sum,a)=>sum+registered(a),0));
   }
   $('recent-accounts').innerHTML=accounts.slice(0,5).map(a=>`<div class="recent-row"><div><strong>${escape(a.label)}</strong><p>${a.kind==='trial'?'Trial':'Paid'} · ${escape(a.carrier||'Unassigned')} · ${registered(a)} registered</p></div><span class="recent-data">${bytes(a.used)}</span><span class="tag ${connected(a)?'live-tag':''}">${connected(a)?connected(a)+' recent':'Offline'}</span></div>`).join('')||'<div class="empty-state"><strong>Your accounts will appear here</strong><p>Import a profile and create your first activation code.</p></div>';
-  renderAccounts();
+  if (currentView === 'accounts') renderAccounts();
   $('profile-list').innerHTML = state.profiles.filter(p=>p.engine==='xray').map(p=>`<div class="profile-row"><div class="row-top"><strong>${escape(p.name)}</strong><span class="tag">${escape(p.carrier)} · v${number(p.version)}</span></div><p>${escape(p.location?.display_name||p.name)} · ${p.location?.verified?escape(p.location.country)+" · checked "+escape(p.location.verified_at):p.location?.conflict?"Conflicting evidence":"Location unverified"}</p><p>${p.enabled?'Enabled':'Disabled'} · Imported connection</p><p>${p.insecure_tls?'Unverified TLS — test only':'TLS certificate checks enabled'} · App-reported usage</p><div class="row-actions"><button data-location="${escape(p.id)}">Server location</button><button data-edit-profile="${escape(p.id)}">Replace import</button><button data-toggle-xray="${escape(p.id)}">${p.enabled?'Disable':'Enable'}</button></div></div>`).join('') || '<div class="empty-state"><strong>No imported profiles yet</strong><p>Add an unlocked JSON profile to get started.</p></div>';
   $('audit-list').innerHTML = state.audit.map(a=>`<div class="audit-row"><strong>${escape(a.action.replaceAll('_',' '))}</strong><p class="muted">${escape(date(a.at))} · ${escape(a.subject.slice(0,8))} ${escape(a.detail)}</p></div>`).join('') || '<div class="empty-state"><strong>No events yet</strong><p>Account and profile changes will appear here.</p></div>';
 }

@@ -47,7 +47,7 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
                     if request.headers.get('Origin') != public_origin or request.headers.get('X-TPP-Request') != '1':
                         raise Fault('Request origin rejected', 403)
                 if request.path != '/admin/api/login':
-                    store.admin_auth(request.cookies.get('tpp_admin', ''))
+                    await asyncio.to_thread(store.admin_auth, request.cookies.get('tpp_admin', ''))
             if request.path.startswith('/reseller/api/'):
                 if request.method not in ['GET', 'HEAD'] and (request.headers.get('Origin') != public_origin or request.headers.get('X-TPP-Request') != '1'):
                     raise Fault('Request origin rejected',403)
@@ -121,10 +121,13 @@ def create_app(store, public_origin='http://127.0.0.1:8080', secure_cookies=True
         response.del_cookie('tpp_admin', path='/admin')
         return response
 
-    async def admin_state(request):
+    def dashboard_snapshot():
         accounts = store.accounts()
-        return web.json_response({'accounts': accounts, 'profiles': [p for p in store.profiles() if p['engine'] == 'xray'], 'audit': store.audit_list(),
-                                  'connection_method': 'imported-profile', 'gateway_enabled': False, 'server_time': store.now(), 'presence_window_seconds': 30})
+        return {'accounts': accounts, 'profiles': [p for p in store.profiles() if p['engine'] == 'xray'], 'audit': store.audit_list(),
+                                  'connection_method': 'imported-profile', 'gateway_enabled': False, 'server_time': store.now(), 'presence_window_seconds': 30}
+
+    async def admin_state(request):
+        return web.json_response(await asyncio.to_thread(dashboard_snapshot))
 
     async def reseller_admin_list(request):
         return web.json_response({'resellers':resellers.listing()})
